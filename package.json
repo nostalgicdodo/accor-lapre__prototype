@@ -1,0 +1,17 @@
+{
+  "name": "accor-lapre",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.7",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "pnpm install && pnpm dev",
+    "dev": "pnpm --filter @accor-lapre/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "e2e": "pnpm --filter @accor-lapre/web e2e"
+  }
+}
