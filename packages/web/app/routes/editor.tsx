@@ -50,7 +50,9 @@ export default function Editor() {
       onTextEdited: (layerId, text) => dispatch("setLayerText", { printArea: PRINT_AREA, layerId, text }),
     })
     canvasRef.current = designCanvas
-    window.accorEditor = { design: () => historyRef.current.present, canvasLayers: designCanvas.snapshot }
+    if (import.meta.env.DEV) {
+      window.accorEditor = { design: () => historyRef.current.present, canvasLayers: designCanvas.snapshot }
+    }
     return () => {
       canvasRef.current = null
       delete window.accorEditor
@@ -115,7 +117,7 @@ export default function Editor() {
             onSubmit={(event) => {
               event.preventDefault()
               const text = new FormData(event.currentTarget).get("text")
-              if (typeof text === "string" && text !== selectedLayer.text) {
+              if (typeof text === "string") {
                 dispatch("setLayerText", { printArea: PRINT_AREA, layerId: selectedLayer.id, text })
               }
             }}

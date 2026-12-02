@@ -3,6 +3,15 @@ import { Schema } from "effect"
 export const PrintAreaId = Schema.Literals(["front", "back", "leftSleeve", "rightSleeve"])
 export type PrintAreaId = typeof PrintAreaId.Type
 
+export const LayerTransform = Schema.Struct({
+  left: Schema.Finite,
+  top: Schema.Finite,
+  angle: Schema.Finite,
+  scaleX: Schema.Finite,
+  scaleY: Schema.Finite,
+})
+export type LayerTransform = typeof LayerTransform.Type
+
 export const TextLayer = Schema.Struct({
   id: Schema.String,
   kind: Schema.Literal("text"),
@@ -10,11 +19,7 @@ export const TextLayer = Schema.Struct({
   fontFamily: Schema.String,
   fontSize: Schema.Finite,
   fill: Schema.String,
-  left: Schema.Finite,
-  top: Schema.Finite,
-  angle: Schema.Finite,
-  scaleX: Schema.Finite,
-  scaleY: Schema.Finite,
+  ...LayerTransform.fields,
 })
 export type TextLayer = typeof TextLayer.Type
 

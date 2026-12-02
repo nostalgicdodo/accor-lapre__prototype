@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest"
 import { canRedo, canUndo, createHistory, emptyDesign, execute, redo, undo, type History } from "./index.ts"
 
+const withOneTextLayer = () =>
+  execute(createHistory(emptyDesign()), "addTextLayer", { printArea: "front", layerId: "t1", text: "Hello" })
+
 describe("add text Layer", () => {
   it("adds a text Layer to the front Print Area of an empty Design", () => {
     const history = execute(createHistory(emptyDesign()), "addTextLayer", {
@@ -13,10 +16,17 @@ describe("add text Layer", () => {
     expect(layers[0]).toMatchObject({ id: "t1", kind: "text", text: "Hello" })
     expect(history.present.printAreas.back).toEqual([])
   })
-})
 
-const withOneTextLayer = () =>
-  execute(createHistory(emptyDesign()), "addTextLayer", { printArea: "front", layerId: "t1", text: "Hello" })
+  it("stacks a second text Layer on top of the first", () => {
+    const history = execute(withOneTextLayer(), "addTextLayer", { printArea: "front", layerId: "t2", text: "World" })
+    expect(history.present.printAreas.front.map((layer) => layer.id)).toEqual(["t1", "t2"])
+  })
+
+  it("does nothing when the Layer id is already used", () => {
+    const before = withOneTextLayer()
+    expect(execute(before, "addTextLayer", { printArea: "front", layerId: "t1", text: "Again" })).toBe(before)
+  })
+})
 
 describe("edit a text Layer", () => {
   it("replaces the text of the Layer", () => {
@@ -46,6 +56,20 @@ describe("transform a Layer", () => {
     const transform = { left: 100, top: 200, scaleX: 2, scaleY: 0.5, angle: 45 }
     const history = execute(withOneTextLayer(), "transformLayer", { printArea: "front", layerId: "t1", ...transform })
     expect(history.present.printAreas.front[0]).toMatchObject({ text: "Hello", ...transform })
+  })
+
+  it("accepts a zero scale and angle", () => {
+    const transform = { left: 0, top: 0, scaleX: 0, scaleY: 1, angle: 0 }
+    const history = execute(withOneTextLayer(), "transformLayer", { printArea: "front", layerId: "t1", ...transform })
+    expect(history.present.printAreas.front[0]).toMatchObject(transform)
+  })
+
+  it("adds no undo step when nothing changes or the Layer is unknown", () => {
+    const before = withOneTextLayer()
+    const { left, top, scaleX, scaleY, angle } = before.present.printAreas.front[0]!
+    const unchanged = { left, top, scaleX, scaleY, angle }
+    expect(execute(before, "transformLayer", { printArea: "front", layerId: "t1", ...unchanged })).toBe(before)
+    expect(execute(before, "transformLayer", { printArea: "front", layerId: "missing", ...unchanged })).toBe(before)
   })
 })
 

@@ -1,13 +1,5 @@
-import type { Layer } from "@accor-lapre/core"
+import type { Layer, LayerTransform } from "@accor-lapre/core"
 import { Canvas, IText, type FabricObject } from "fabric"
-
-export interface LayerTransform {
-  readonly left: number
-  readonly top: number
-  readonly scaleX: number
-  readonly scaleY: number
-  readonly angle: number
-}
 
 export interface DesignCanvasEvents {
   readonly onSelect: (layerId: string | null) => void
@@ -34,6 +26,7 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
   const objectsById = new Map<string, IText>()
   const idsByObject = new WeakMap<FabricObject, string>()
 
+  let rendering = false
   const idOf = (object: FabricObject | undefined) => (object ? idsByObject.get(object) : undefined)
 
   const reportSelection = () => events.onSelect(idOf(canvas.getActiveObject()) ?? null)
@@ -41,7 +34,8 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
   canvas.on("selection:updated", reportSelection)
   canvas.on("selection:cleared", reportSelection)
 
-  canvas.on("object:modified", ({ target }) => {
+  canvas.on("object:modified", ({ target, transform }) => {
+    if (transform === undefined) return
     const id = idOf(target)
     if (id === undefined) return
     const { left, top, scaleX, scaleY, angle } = target
@@ -52,7 +46,7 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
     const object = new IText(layer.text, { originX: "center", originY: "center" })
     object.on("editing:exited", () => {
       const id = idsByObject.get(object)
-      if (id !== undefined) events.onTextEdited(id, object.text)
+      if (id !== undefined && !rendering) events.onTextEdited(id, object.text)
     })
     objectsById.set(layer.id, object)
     idsByObject.set(object, layer.id)
@@ -61,6 +55,15 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
   }
 
   const render = (scene: DesignCanvasScene) => {
+    rendering = true
+    try {
+      draw(scene)
+    } finally {
+      rendering = false
+    }
+  }
+
+  const draw = (scene: DesignCanvasScene) => {
     canvas.setDimensions({ width: scene.widthPoints * scene.zoom, height: scene.heightPoints * scene.zoom })
     canvas.setZoom(scene.zoom)
     canvas.backgroundColor = scene.background

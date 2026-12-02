@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { PrintAreaId, type Design, type Layer } from "./design.ts"
+import { LayerTransform, PrintAreaId, type Design, type Layer } from "./design.ts"
 import { printAreaSizePoints } from "./garment.ts"
 
 interface CommandDefinition<S extends Schema.ConstraintDecoder<unknown>> {
@@ -33,9 +33,10 @@ const updateLayer = (
 
 export const commands = {
   addTextLayer: defineCommand({
-    description: "Add a text Layer to a Print Area, centred, on top of the existing Layers.",
+    description: "Add a text Layer to a Print Area, centred, on top of the existing Layers. Does nothing if the layerId is already used in that Print Area.",
     input: Schema.Struct({ printArea: PrintAreaId, layerId: Schema.String, text: Schema.String }),
     apply: (design, { printArea, layerId, text }) => {
+      if (design.printAreas[printArea].some((layer) => layer.id === layerId)) return design
       const size = printAreaSizePoints(printArea)
       const layer: Layer = {
         id: layerId,
@@ -65,17 +66,9 @@ export const commands = {
   transformLayer: defineCommand({
     description:
       "Move, scale and rotate a Layer. left and top are the Layer's centre in points from the Print Area's top-left corner; angle is in degrees clockwise.",
-    input: Schema.Struct({
-      printArea: PrintAreaId,
-      layerId: Schema.String,
-      left: Schema.Finite,
-      top: Schema.Finite,
-      scaleX: Schema.Finite,
-      scaleY: Schema.Finite,
-      angle: Schema.Finite,
-    }),
-    apply: (design, { printArea, layerId, left, top, scaleX, scaleY, angle }) =>
-      updateLayer(design, printArea, layerId, (layer) => ({ ...layer, left, top, scaleX, scaleY, angle })),
+    input: Schema.Struct({ printArea: PrintAreaId, layerId: Schema.String, ...LayerTransform.fields }),
+    apply: (design, { printArea, layerId, ...transform }) =>
+      updateLayer(design, printArea, layerId, (layer) => ({ ...layer, ...transform })),
   }),
 }
 

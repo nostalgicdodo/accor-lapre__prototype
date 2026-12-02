@@ -26,9 +26,20 @@ test("adds, edits, moves and undoes a text Layer on the front Print Area", async
   await expect(layerList.getByRole("button", { name: "Hello Lapré" })).toBeVisible()
   await expectCanvasMatchesDesign(page)
 
-  const [before] = await designLayers(page)
   const box = (await page.locator("canvas.upper-canvas").boundingBox())!
   const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  await page.mouse.dblclick(centre.x, centre.y)
+  await page.keyboard.press("ControlOrMeta+A")
+  await page.keyboard.type("On canvas")
+  await page.keyboard.press("Escape")
+  await expect(layerList.getByRole("button", { name: "On canvas" })).toBeVisible()
+  await expectCanvasMatchesDesign(page)
+
+  await page.getByRole("button", { name: "Undo" }).click()
+  await expect(layerList.getByRole("button", { name: "Hello Lapré" })).toBeVisible()
+  await expectCanvasMatchesDesign(page)
+
+  const [before] = await designLayers(page)
   await page.mouse.move(centre.x, centre.y)
   await page.mouse.down()
   await page.mouse.move(centre.x + 40, centre.y + 60, { steps: 5 })

@@ -4,9 +4,10 @@
   "type": "module",
   "packageManager": "pnpm@10.34.7",
   "engines": {
-    "node": ">=22.22.0"
+    "node": ">=24"
   },
   "scripts": {
+    "start": "pnpm install && pnpm dev",
     "dev": "pnpm --filter @accor-lapre/web dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",

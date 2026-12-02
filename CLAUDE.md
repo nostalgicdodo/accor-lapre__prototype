@@ -4,7 +4,7 @@
 
 pnpm monorepo: `packages/core` (Design document, commands, undo/redo) and `packages/web` (React Router SPA editor with a Fabric.js canvas). Node 24 is pinned in `mise.toml`.
 
-- Install and run: `pnpm install && pnpm dev` (editor at http://localhost:5173)
+- Install and run (one command): `pnpm start`; after that, `pnpm dev` (editor at http://localhost:5173)
 - Unit tests (Vitest, core): `pnpm test`
 - Browser tests (Playwright, web): `pnpm e2e --trace off`
 - Typecheck: `pnpm typecheck`

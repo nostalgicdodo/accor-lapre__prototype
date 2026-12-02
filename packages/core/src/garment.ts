@@ -8,7 +8,7 @@ export interface PrintAreaSpec {
   readonly heightInches: number
 }
 
-export const printAreas: Readonly<Record<PrintAreaId, PrintAreaSpec>> = {
+export const printAreaSpecs: Readonly<Record<PrintAreaId, PrintAreaSpec>> = {
   front: { label: "Front", widthInches: 12, heightInches: 16 },
   back: { label: "Back", widthInches: 12, heightInches: 16 },
   leftSleeve: { label: "Left sleeve", widthInches: 4, heightInches: 4 },
@@ -16,6 +16,6 @@ export const printAreas: Readonly<Record<PrintAreaId, PrintAreaSpec>> = {
 }
 
 export const printAreaSizePoints = (id: PrintAreaId) => ({
-  width: printAreas[id].widthInches * POINTS_PER_INCH,
-  height: printAreas[id].heightInches * POINTS_PER_INCH,
+  width: printAreaSpecs[id].widthInches * POINTS_PER_INCH,
+  height: printAreaSpecs[id].heightInches * POINTS_PER_INCH,
 })
