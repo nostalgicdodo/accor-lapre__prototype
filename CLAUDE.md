@@ -1,5 +1,15 @@
 # Accor Lapré prototype
 
+## Commands
+
+pnpm monorepo: `packages/core` (Design document, commands, undo/redo) and `packages/web` (React Router SPA editor with a Fabric.js canvas). Node 24 is pinned in `mise.toml`.
+
+- Install and run: `pnpm install && pnpm dev` (editor at http://localhost:5173)
+- Unit tests (Vitest, core): `pnpm test`
+- Browser tests (Playwright, web): `pnpm e2e --trace off`
+- Typecheck: `pnpm typecheck`
+- Build: `pnpm build`
+
 ## Testing
 
 Test special values and common boundaries (for example `0` and `1`); skip extreme or degenerate inputs (for example `Infinity`).
