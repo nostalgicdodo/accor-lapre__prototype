@@ -14,7 +14,6 @@ import {
   type CommandName,
   type Design,
   type GarmentColourId,
-  type Layer,
   type PrintAreaId,
   type SavedDesign,
 } from "@accor-lapre/core"
@@ -30,24 +29,12 @@ import {
   type CanvasTextStyleSnapshot,
   type DesignCanvas,
 } from "../editor/design-canvas.ts"
-import { AddLayerPanel, shapeLabels } from "../editor/add-layer-panel.tsx"
+import { AddLayerPanel } from "../editor/add-layer-panel.tsx"
+import { LayerList, selectWholeGroups } from "../editor/layer-list.tsx"
 import { AppearancePanel } from "../editor/appearance-panel.tsx"
 import { TextStylePanel } from "../editor/text-style-panel.tsx"
 import { downloadFile } from "../download.ts"
 import type { Route } from "./+types/editor"
-
-const layerLabel = (layer: Layer) => {
-  switch (layer.kind) {
-    case "text":
-      return layer.text || "(empty text)"
-    case "image":
-      return "Image"
-    case "shape":
-      return shapeLabels[layer.shape]
-    case "vector":
-      return layer.name
-  }
-}
 
 const designFileName = (name: string) => `${name.replace(/[\\/:*?"<>|]/g, "-").trim() || "design"}.lapre.json`
 
@@ -65,6 +52,10 @@ declare global {
 
 const ZOOM = 0.5
 const MARGIN_POINTS = 72
+const sameIds = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
+  a.length === b.length && a.every((id, index) => id === b[index])
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
 const saveStateLabels: Readonly<Record<SaveState, string>> = {
   saved: "All changes saved",
   unsaved: "Unsaved changes",
@@ -80,14 +71,20 @@ export default function EditorRoute({ loaderData }: Route.ComponentProps) {
 
 function Editor({ stored }: { readonly stored: SavedDesign }) {
   const [history, setHistory] = useState(() => createHistory(stored.design))
-  const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null)
+  const [selectedLayerIds, setSelectedLayerIds] = useState<ReadonlyArray<string>>([])
   const [printArea, setPrintArea] = useState<PrintAreaId>("front")
   const printAreaRef = useRef(printArea)
   printAreaRef.current = printArea
+  const selectedIdsRef = useRef<ReadonlyArray<string>>([])
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<DesignCanvas | null>(null)
   const historyRef = useRef(history)
   historyRef.current = history
+  const selectLayers = useCallback((layerIds: ReadonlyArray<string>) => {
+    const layers = historyRef.current.present.printAreas[printAreaRef.current]
+    const next = selectWholeGroups(layers, layerIds)
+    setSelectedLayerIds((current) => (sameIds(current, next) ? current : next))
+  }, [])
   const { saveState, settle } = useAutosave(stored.id, history.present, () => canvasRef.current?.thumbnail() ?? null)
   const navigate = useNavigate()
 
@@ -101,9 +98,8 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
     const element = document.createElement("canvas")
     container.replaceChildren(element)
     const designCanvas = createDesignCanvas(element, {
-      onSelect: setSelectedLayerId,
-      onTransform: (layerId, transform) =>
-        dispatch("transformLayer", { printArea: printAreaRef.current, layerId, ...transform }),
+      onSelect: selectLayers,
+      onTransform: (transforms) => dispatch("transformLayers", { printArea: printAreaRef.current, transforms }),
       onTextEdited: (layerId, text) => dispatch("setLayerText", { printArea: printAreaRef.current, layerId, text }),
     })
     canvasRef.current = designCanvas
@@ -122,11 +118,15 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
       void designCanvas.dispose()
       container.replaceChildren()
     }
-  }, [dispatch])
+  }, [dispatch, selectLayers])
 
   const design = history.present
   const layers = design.printAreas[printArea]
-  const selectedLayer = layers.find((layer) => layer.id === selectedLayerId)
+  const selectedLayers = layers.filter((layer) => selectedLayerIds.includes(layer.id))
+  const selectedLayer = selectedLayers.length === 1 ? selectedLayers[0] : undefined
+  const selectedIds = selectedLayers.map(({ id }) => id)
+  const selectedKey = selectedIds.join(",")
+  selectedIdsRef.current = selectedIds
 
   useEffect(() => {
     const size = printAreaSizePoints(printArea)
@@ -137,14 +137,26 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
       marginPoints: MARGIN_POINTS,
       background: tShirt.colours[design.garmentColour].hex,
       layers,
-      selectedLayerId: selectedLayer?.id ?? null,
+      selectedLayerIds: selectedKey === "" ? [] : selectedKey.split(","),
     })
-  }, [design, printArea, layers, selectedLayer])
+  }, [design, printArea, layers, selectedKey])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.key !== "Delete" && event.key !== "Backspace") || isTyping(event.target)) return
+      const layerIds = selectedIdsRef.current
+      if (layerIds.length === 0) return
+      event.preventDefault()
+      dispatch("deleteLayers", { printArea: printAreaRef.current, layerIds })
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [dispatch])
 
   const addLayer = (add: (layerId: string) => void) => {
     const layerId = crypto.randomUUID()
     add(layerId)
-    setSelectedLayerId(layerId)
+    setSelectedLayerIds([layerId])
   }
   const addText = () => addLayer((layerId) => dispatch("addTextLayer", { printArea, layerId, text: "Your text" }))
 
@@ -182,7 +194,7 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
               onClick={() => {
                 canvasRef.current?.commitEditing()
                 setPrintArea(id)
-                setSelectedLayerId(null)
+                setSelectedLayerIds([])
               }}
             >
               {tShirt.printAreas[id].label}
@@ -220,19 +232,13 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
           onAddShape={(shape) => addLayer((layerId) => dispatch("addShapeLayer", { printArea, layerId, shape }))}
           onAddIcon={(icon) => addLayer((layerId) => dispatch("addVectorLayer", { printArea, layerId, ...icon }))}
         />
-        <ul aria-label="Layers" style={{ margin: 0, paddingLeft: 16 }}>
-          {[...layers].reverse().map((layer) => (
-            <li key={layer.id}>
-              <button
-                type="button"
-                aria-pressed={layer.id === selectedLayer?.id}
-                onClick={() => setSelectedLayerId(layer.id)}
-              >
-                {layerLabel(layer)}
-              </button>
-            </li>
-          ))}
-        </ul>
+        <LayerList
+          printArea={printArea}
+          layers={layers}
+          selectedLayerIds={selectedIds}
+          onSelect={selectLayers}
+          dispatch={dispatch}
+        />
         {selectedLayer?.kind === "text" && (
           <form
             key={`${selectedLayer.id}:${selectedLayer.text}`}

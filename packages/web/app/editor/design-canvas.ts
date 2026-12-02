@@ -1,10 +1,10 @@
 import { shapePathData, vectorLayerSvg, type Layer, type LayerTransform, type TextLayer } from "@accor-lapre/core"
-import { Canvas, FabricImage, IText, Path, Rect, Shadow, cache, type FabricObject } from "fabric"
+import { ActiveSelection, Canvas, FabricImage, IText, Path, Rect, Shadow, cache, util, type FabricObject } from "fabric"
 import { isFontReady } from "./fonts.ts"
 
 export interface DesignCanvasEvents {
-  readonly onSelect: (layerId: string | null) => void
-  readonly onTransform: (layerId: string, transform: LayerTransform) => void
+  readonly onSelect: (layerIds: ReadonlyArray<string>) => void
+  readonly onTransform: (transforms: ReadonlyArray<LayerTransform & { readonly layerId: string }>) => void
   readonly onTextEdited: (layerId: string, text: string) => void
 }
 
@@ -15,7 +15,7 @@ export interface DesignCanvasScene {
   readonly marginPoints: number
   readonly background: string
   readonly layers: ReadonlyArray<Layer>
-  readonly selectedLayerId: string | null
+  readonly selectedLayerIds: ReadonlyArray<string>
 }
 
 export interface CanvasLayerSnapshot extends LayerTransform {
@@ -43,6 +43,8 @@ export interface CanvasObjectSnapshot extends LayerTransform {
   readonly opacity: number
   readonly fill: string | null
   readonly drawn: boolean
+  readonly visible: boolean
+  readonly selectable: boolean
 }
 
 export interface CanvasSceneSnapshot {
@@ -116,17 +118,24 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
   }
   const idOf = (object: FabricObject | undefined) => (object ? idsByObject.get(object) : undefined)
 
-  const reportSelection = () => events.onSelect(idOf(canvas.getActiveObject()) ?? null)
+  const reportSelection = () => {
+    if (!rendering) events.onSelect(canvas.getActiveObjects().flatMap((object) => idOf(object) ?? []))
+  }
   canvas.on("selection:created", reportSelection)
   canvas.on("selection:updated", reportSelection)
   canvas.on("selection:cleared", reportSelection)
 
   canvas.on("object:modified", ({ target, transform }) => {
     if (transform === undefined) return
-    const id = idOf(target)
-    if (id === undefined) return
-    const { left, top, scaleX, scaleY, angle } = target
-    events.onTransform(id, { left, top, scaleX, scaleY, angle })
+    const objects = target instanceof ActiveSelection ? target.getObjects() : [target]
+    events.onTransform(
+      objects.flatMap((object) => {
+        const layerId = idOf(object)
+        if (layerId === undefined) return []
+        const { translateX, translateY, scaleX, scaleY, angle } = util.qrDecompose(object.calcTransformMatrix())
+        return [{ layerId, left: translateX, top: translateY, scaleX, scaleY, angle }]
+      }),
+    )
   })
 
   const createEntry = (layer: Layer): CanvasEntry => {
@@ -181,13 +190,14 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
   }
 
   const styleText = (object: IText, layer: TextLayer) => {
+    if (layer.hidden && object.isEditing) object.exitEditing()
     if (object.isEditing && object.text !== layer.text) object.exitEditing()
     const fontReady = isFontReady(layer.fontFamily, () => {
       cache.clearFontCache(layer.fontFamily)
       redraw()
     })
     object.set({
-      visible: fontReady,
+      visible: fontReady && !layer.hidden,
       text: layer.text,
       fontFamily: layer.fontFamily,
       fontSize: layer.fontSize,
@@ -241,6 +251,7 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
     canvas.backgroundColor = scene.background
     boundary.set({ width: scene.widthPoints, height: scene.heightPoints, strokeWidth: 1 / scene.zoom })
     boundary.setCoords()
+    if (canvas.getActiveObject() instanceof ActiveSelection) canvas.discardActiveObject()
 
     const wanted = new Set(scene.layers.map((layer) => layer.id))
     for (const [id, entry] of objectsById) if (!wanted.has(id)) removeEntry(id, entry)
@@ -249,7 +260,16 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
       const entry = entryFor(layer)
       styleEntry(entry, layer)
       const { object } = entry
+      if (entry.kind !== "text") object.set({ visible: !layer.hidden })
       object.set({
+        selectable: !layer.locked,
+        evented: !layer.locked && !layer.hidden,
+        hasControls: !layer.locked,
+        lockMovementX: layer.locked,
+        lockMovementY: layer.locked,
+        lockRotation: layer.locked,
+        lockScalingX: layer.locked,
+        lockScalingY: layer.locked,
         opacity: layer.opacity,
         left: layer.left,
         top: layer.top,
@@ -262,11 +282,22 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
     })
     canvas.bringObjectToFront(boundary)
 
-    const selected = scene.selectedLayerId === null ? undefined : objectsById.get(scene.selectedLayerId)?.object
-    if (selected === undefined) {
+    const selected = scene.selectedLayerIds.flatMap((id) => {
+      const object = objectsById.get(id)?.object
+      return object?.visible ? [object] : []
+    })
+    const movable = selected.filter((object) => object.selectable)
+    const [only] = selected
+    if (selected.length === 0) {
       if (canvas.getActiveObject()) canvas.discardActiveObject()
-    } else if (canvas.getActiveObject() !== selected) {
-      canvas.setActiveObject(selected)
+    } else if (selected.length === 1 && only !== undefined) {
+      if (canvas.getActiveObject() !== only) canvas.setActiveObject(only)
+    } else if (movable.length === 1 && movable[0] !== undefined) {
+      canvas.setActiveObject(movable[0])
+    } else if (movable.length > 1) {
+      canvas.setActiveObject(new ActiveSelection(movable, { canvas }))
+    } else if (canvas.getActiveObject()) {
+      canvas.discardActiveObject()
     }
     canvas.requestRenderAll()
   }
@@ -284,9 +315,25 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
       const id = idsByObject.get(object)
       const entry = id === undefined ? undefined : objectsById.get(id)
       if (id === undefined || entry === undefined) return []
-      const { left, top, scaleX, scaleY, angle, opacity } = object
+      const { scaleX, scaleY, angle, opacity } = object
       const fill = entry.kind === "vector" ? decodeURIComponent(entry.src).match(/color="([^"]*)"/)?.[1] : object.fill
-      return [{ id, kind: entry.kind, left, top, scaleX, scaleY, angle, opacity, fill: fill ? String(fill) : null, drawn: isDrawn(object) }]
+      const { translateX, translateY } = util.qrDecompose(object.calcTransformMatrix())
+      return [
+        {
+          id,
+          kind: entry.kind,
+          left: translateX,
+          top: translateY,
+          scaleX,
+          scaleY,
+          angle,
+          opacity,
+          fill: fill ? String(fill) : null,
+          drawn: isDrawn(object),
+          visible: object.visible,
+          selectable: object.selectable,
+        },
+      ]
     })
 
   const textStyleSnapshot = (): ReadonlyArray<CanvasTextStyleSnapshot> =>

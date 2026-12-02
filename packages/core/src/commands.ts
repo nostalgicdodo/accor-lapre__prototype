@@ -1,7 +1,8 @@
 import { Schema, Struct } from "effect"
-import { defaultTextStyle, LayerTransform, ShapeKind, TextStyle, type Design, type Layer, type ShapeLayer } from "./design.ts"
+import { defaultLayerState, defaultTextStyle, LayerTransform, ShapeKind, TextStyle, type Design, type Layer, type ShapeLayer } from "./design.ts"
 import { FontFamily } from "./fonts.ts"
 import { GarmentColourId, PrintAreaId, printAreaSizePoints } from "./garment.ts"
+import * as stack from "./layer-stack.ts"
 
 interface CommandDefinition<S extends Schema.ConstraintDecoder<unknown>> {
   readonly description: string
@@ -46,6 +47,13 @@ const updateLayer = (
   }
 }
 
+const setLayers = (design: Design, printArea: PrintAreaId, change: (layers: stack.Layers) => stack.Layers): Design => {
+  const layers = design.printAreas[printArea]
+  const next = change(layers)
+  if (next.length === layers.length && next.every((layer, index) => sameValue(layer, layers[index]))) return design
+  return { ...design, printAreas: { ...design.printAreas, [printArea]: next } }
+}
+
 const centredTransform = (printArea: PrintAreaId, scale: number) => {
   const size = printAreaSizePoints(printArea)
   return { left: size.width / 2, top: size.height / 2, angle: 0, scaleX: scale, scaleY: scale }
@@ -71,6 +79,7 @@ const vectorSize = 192
 
 const AddInput = { printArea: PrintAreaId, layerId: Schema.String }
 const LayerRef = Schema.Struct(AddInput)
+const ManyLayers = { printArea: PrintAreaId, layerIds: Schema.Array(Schema.String) }
 
 export const commands = {
   setGarmentColour: defineCommand({
@@ -90,6 +99,7 @@ export const commands = {
         ...defaultTextStyle,
         opacity: 1,
         ...centredTransform(printArea, 1),
+        ...defaultLayerState,
       }),
   }),
   addImageLayer: defineCommand({
@@ -107,6 +117,7 @@ export const commands = {
         height,
         opacity: 1,
         ...centredTransform(printArea, scale),
+        ...defaultLayerState,
       })
     },
   }),
@@ -123,6 +134,7 @@ export const commands = {
         fill: defaultShapeFill,
         opacity: 1,
         ...centredTransform(printArea, 1),
+        ...defaultLayerState,
       }),
   }),
   addVectorLayer: defineCommand({
@@ -149,6 +161,7 @@ export const commands = {
         fill: defaultTextStyle.fill,
         opacity: 1,
         ...centredTransform(printArea, 1),
+        ...defaultLayerState,
       })
     },
   }),
@@ -183,6 +196,68 @@ export const commands = {
     input: Schema.Struct({ printArea: PrintAreaId, layerId: Schema.String, ...LayerTransform.fields }),
     apply: (design, { printArea, layerId, ...transform }) =>
       updateLayer(design, printArea, layerId, (layer) => ({ ...layer, ...transform })),
+  }),
+  transformLayers: defineCommand({
+    description:
+      "Move, scale and rotate several Layers in one step, as when dragging a multi-selection or a group. Each transform is as in transformLayer.",
+    input: Schema.Struct({
+      printArea: PrintAreaId,
+      transforms: Schema.Array(Schema.Struct({ layerId: Schema.String, ...LayerTransform.fields })),
+    }),
+    apply: (design, { printArea, transforms }) =>
+      setLayers(design, printArea, (layers) =>
+        layers.map((layer) => {
+          const change = transforms.find(({ layerId }) => layerId === layer.id)
+          if (change === undefined) return layer
+          const { layerId: _, ...transform } = change
+          return { ...layer, ...transform }
+        }),
+      ),
+  }),
+  groupLayers: defineCommand({
+    description:
+      "Group at least two Layers so they select, move and restack together. Any given Layer's whole group joins the new group. The grouped Layers gather, in their stacking order, just below the topmost of them; nothing moves on the canvas.",
+    input: Schema.Struct({ ...ManyLayers, groupId: Schema.String }),
+    apply: (design, { printArea, layerIds, groupId }) =>
+      setLayers(design, printArea, (layers) => stack.groupLayers(layers, layerIds, groupId)),
+  }),
+  ungroupLayers: defineCommand({
+    description: "Ungroup the whole group of each given Layer; nothing moves on the canvas.",
+    input: Schema.Struct(ManyLayers),
+    apply: (design, { printArea, layerIds }) =>
+      setLayers(design, printArea, (layers) => stack.ungroupLayers(layers, layerIds)),
+  }),
+  restackLayers: defineCommand({
+    description:
+      "Move Layers up or down the stack, keeping their order: forward or backward steps past the next Layer or group, front and back go to the top or bottom. Any given Layer's whole group moves with it.",
+    input: Schema.Struct({ ...ManyLayers, to: Schema.Literals(["forward", "backward", "front", "back"]) }),
+    apply: (design, { printArea, layerIds, to }) =>
+      setLayers(design, printArea, (layers) => stack.restackLayers(layers, layerIds, to)),
+  }),
+  setLayersHidden: defineCommand({
+    description: "Hide or show Layers. Hidden Layers are not drawn.",
+    input: Schema.Struct({ ...ManyLayers, hidden: Schema.Boolean }),
+    apply: (design, { printArea, layerIds, hidden }) =>
+      setLayers(design, printArea, (layers) => stack.updateLayers(layers, layerIds, (layer) => ({ ...layer, hidden }))),
+  }),
+  setLayersLocked: defineCommand({
+    description: "Lock or unlock Layers. Locked Layers can't be selected or moved on the canvas.",
+    input: Schema.Struct({ ...ManyLayers, locked: Schema.Boolean }),
+    apply: (design, { printArea, layerIds, locked }) =>
+      setLayers(design, printArea, (layers) => stack.updateLayers(layers, layerIds, (layer) => ({ ...layer, locked }))),
+  }),
+  duplicateLayers: defineCommand({
+    description:
+      "Copy Layers, keeping their order, just above the topmost of them, nudged a quarter inch down and right. newLayerIds gives the unused id of each copy, matching layerIds by position. Copies of a group form a new group.",
+    input: Schema.Struct({ ...ManyLayers, newLayerIds: Schema.Array(Schema.String) }),
+    apply: (design, { printArea, layerIds, newLayerIds }) =>
+      setLayers(design, printArea, (layers) => stack.duplicateLayers(layers, layerIds, newLayerIds)),
+  }),
+  deleteLayers: defineCommand({
+    description: "Delete Layers.",
+    input: Schema.Struct(ManyLayers),
+    apply: (design, { printArea, layerIds }) =>
+      setLayers(design, printArea, (layers) => stack.deleteLayers(layers, layerIds)),
   }),
 }
 
