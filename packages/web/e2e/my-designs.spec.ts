@@ -31,6 +31,12 @@ test("autosaves edits so a reload restores the Design", async ({ page }) => {
 
   await page.getByRole("link", { name: "My designs" }).click()
   await expect(card.locator("img")).toHaveAttribute("src", /^data:image\/png/)
+
+  await card.getByRole("link", { name: "Reload me", exact: true }).click()
+  await page.getByRole("button", { name: "Add text" }).click()
+  await page.getByRole("link", { name: "My designs" }).click()
+  await card.getByRole("link", { name: "Reload me", exact: true }).click()
+  await expect(page.getByRole("list", { name: "Layers" }).getByRole("button")).toHaveCount(2)
 })
 
 test("duplicates and deletes Designs from My designs", async ({ page }) => {
@@ -53,14 +59,14 @@ test("duplicates and deletes Designs from My designs", async ({ page }) => {
   await expect(copy).toHaveCount(0)
 })
 
-test("exports a Design and imports it as an identical Design", async ({ page }) => {
+test("downloads a Design file and imports it as an identical Design", async ({ page }) => {
   const card = await createDesign(page, "Round trip")
   await card.getByRole("link", { name: "Round trip", exact: true }).click()
   await addText(page, "Exported")
   const exported = await page.evaluate(() => window.accorEditor?.design())
 
   const downloadPromise = page.waitForEvent("download")
-  await page.getByRole("button", { name: "Export", exact: true }).click()
+  await page.getByRole("button", { name: "Download Design file" }).click()
   const download = await downloadPromise
   expect(download.suggestedFilename()).toBe("Round trip.lapre.json")
 

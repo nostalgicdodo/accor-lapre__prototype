@@ -10,6 +10,7 @@
   "dependencies": {
     "@accor-lapre/core": "workspace:*",
     "@hono/node-server": "2.1.11",
+    "effect": "4.2.0",
     "hono": "4.13.23"
   },
   "devDependencies": {

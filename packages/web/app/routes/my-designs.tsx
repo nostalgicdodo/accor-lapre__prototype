@@ -1,7 +1,7 @@
-import { emptyDesign, parseDesignFile } from "@accor-lapre/core"
+import { emptyDesign, parseDesignFile, UNTITLED_DESIGN_NAME, type SavedDesignSummary } from "@accor-lapre/core"
 import { useState, type ChangeEvent } from "react"
 import { Link, useNavigate, useRevalidator } from "react-router"
-import { designsApi, type DesignSummary } from "../designs-api.ts"
+import { designsApi } from "../designs-api.ts"
 import type { Route } from "./+types/my-designs"
 
 export const clientLoader = () => designsApi.list()
@@ -11,11 +11,25 @@ const THUMBNAIL_SIZE = { width: 120, height: 160 }
 export default function MyDesigns({ loaderData: designs }: Route.ComponentProps) {
   const navigate = useNavigate()
   const { revalidate } = useRevalidator()
-  const [importError, setImportError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const attempt = (failure: string, action: () => Promise<unknown>) => async () => {
+    try {
+      await action()
+      setError(null)
+    } catch {
+      setError(failure)
+    }
+    await revalidate()
+  }
 
   const createDesign = async () => {
-    const created = await designsApi.create("Untitled design", emptyDesign())
-    await navigate(`/designs/${created.id}`)
+    try {
+      const created = await designsApi.create(UNTITLED_DESIGN_NAME, emptyDesign())
+      await navigate(`/designs/${created.id}`)
+    } catch {
+      setError("Could not create a Design. Try again.")
+    }
   }
 
   const importDesign = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -23,14 +37,10 @@ export default function MyDesigns({ loaderData: designs }: Route.ComponentProps)
     const file = input.files?.[0]
     input.value = ""
     if (file === undefined) return
-    try {
+    await attempt(`Could not import ${file.name}. Is it an Accor Lapré Design file?`, async () => {
       const { name, design } = parseDesignFile(await file.text())
       await designsApi.create(name, design)
-      setImportError(null)
-      await revalidate()
-    } catch {
-      setImportError(`${file.name} is not an Accor Lapré Design file.`)
-    }
+    })()
   }
 
   return (
@@ -44,13 +54,13 @@ export default function MyDesigns({ loaderData: designs }: Route.ComponentProps)
           Import design <input type="file" accept=".json,application/json" onChange={importDesign} />
         </label>
       </div>
-      {importError && <p role="alert">{importError}</p>}
+      {error && <p role="alert">{error}</p>}
       {designs.length === 0 ? (
         <p>No designs yet. Start one with New design.</p>
       ) : (
         <ul aria-label="Designs" style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 16 }}>
           {designs.map((summary) => (
-            <DesignCard key={summary.id} summary={summary} onChange={revalidate} />
+            <DesignCard key={summary.id} summary={summary} attempt={attempt} />
           ))}
         </ul>
       )}
@@ -58,7 +68,9 @@ export default function MyDesigns({ loaderData: designs }: Route.ComponentProps)
   )
 }
 
-function DesignCard({ summary, onChange }: { readonly summary: DesignSummary; readonly onChange: () => Promise<void> }) {
+type Attempt = (failure: string, action: () => Promise<unknown>) => () => Promise<void>
+
+function DesignCard({ summary, attempt }: { readonly summary: SavedDesignSummary; readonly attempt: Attempt }) {
   const [renaming, setRenaming] = useState(false)
   const { id, name, thumbnail, updatedAt } = summary
 
@@ -74,12 +86,11 @@ function DesignCard({ summary, onChange }: { readonly summary: DesignSummary; re
       <div style={{ display: "grid", gap: 8 }}>
         {renaming ? (
           <form
-            onSubmit={async (event) => {
+            onSubmit={(event) => {
               event.preventDefault()
               const newName = new FormData(event.currentTarget).get("name")
-              if (typeof newName === "string") await designsApi.rename(id, newName)
               setRenaming(false)
-              await onChange()
+              if (typeof newName === "string") void attempt(`Could not rename ${name}.`, () => designsApi.rename(id, newName))()
             }}
           >
             <label>
@@ -97,10 +108,10 @@ function DesignCard({ summary, onChange }: { readonly summary: DesignSummary; re
               Rename
             </button>
           )}
-          <button type="button" onClick={() => designsApi.duplicate(id).then(onChange)}>
+          <button type="button" onClick={attempt(`Could not duplicate ${name}.`, () => designsApi.duplicate(id))}>
             Duplicate
           </button>
-          <button type="button" onClick={() => designsApi.remove(id).then(onChange)}>
+          <button type="button" onClick={attempt(`Could not delete ${name}.`, () => designsApi.remove(id))}>
             Delete
           </button>
         </div>

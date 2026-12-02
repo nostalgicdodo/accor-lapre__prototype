@@ -22,5 +22,3 @@ export const parseDesignFile = (text: string): DesignFile => {
   const { name, design } = decodeDocument(JSON.parse(text))
   return { name, design }
 }
-
-export const decodeDesign = Schema.decodeUnknownSync(Design)

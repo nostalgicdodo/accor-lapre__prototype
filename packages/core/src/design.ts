@@ -37,6 +37,8 @@ export const Design = Schema.Struct({
 })
 export type Design = typeof Design.Type
 
+export const decodeDesign = Schema.decodeUnknownSync(Design)
+
 export const emptyDesign = (): Design => ({
   garmentColour: "#ffffff",
   printAreas: { front: [], back: [], leftSleeve: [], rightSleeve: [] },

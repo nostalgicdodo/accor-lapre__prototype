@@ -1,21 +1,29 @@
-import { decodeDesign } from "@accor-lapre/core"
-import { Hono } from "hono"
+import { Design, UNTITLED_DESIGN_NAME } from "@accor-lapre/core"
+import { Schema } from "effect"
+import { Hono, type Context } from "hono"
+import { HTTPException } from "hono/http-exception"
 import type { DesignStore } from "./design-store.ts"
 
-const optionalString = (value: unknown) => (typeof value === "string" ? value : null)
+const CreateBody = Schema.Struct({ name: Schema.optional(Schema.String), design: Design })
+const SaveBody = Schema.Struct({ design: Design, thumbnail: Schema.NullOr(Schema.String) })
+const RenameBody = Schema.Struct({ name: Schema.String })
+
+const readBody = async <S extends Schema.ConstraintDecoder<unknown>>(c: Context, schema: S): Promise<S["Type"]> => {
+  try {
+    return Schema.decodeUnknownSync(schema)(await c.req.json())
+  } catch (error) {
+    throw new HTTPException(400, { message: error instanceof Error ? error.message : "Invalid request body" })
+  }
+}
 
 export const createApp = (store: DesignStore) => {
   const app = new Hono().basePath("/api")
 
-  app.onError((error, c) => c.json({ error: error.message }, 400))
-
   app.get("/designs", (c) => c.json(store.list()))
 
   app.post("/designs", async (c) => {
-    const body = (await c.req.json()) as { name?: unknown; design?: unknown }
-    const name = optionalString(body.name) ?? "Untitled design"
-    const design = decodeDesign(body.design)
-    return c.json(store.create(name, design), 201)
+    const { name, design } = await readBody(c, CreateBody)
+    return c.json(store.create(name ?? UNTITLED_DESIGN_NAME, design), 201)
   })
 
   app.get("/designs/:id", (c) => {
@@ -24,14 +32,13 @@ export const createApp = (store: DesignStore) => {
   })
 
   app.put("/designs/:id", async (c) => {
-    const body = (await c.req.json()) as { design?: unknown; thumbnail?: unknown }
-    const saved = store.save(c.req.param("id"), decodeDesign(body.design), optionalString(body.thumbnail))
+    const { design, thumbnail } = await readBody(c, SaveBody)
+    const saved = store.save(c.req.param("id"), design, thumbnail)
     return saved ? c.json(saved) : c.notFound()
   })
 
   app.patch("/designs/:id", async (c) => {
-    const name = optionalString(((await c.req.json()) as { name?: unknown }).name)
-    if (name === null) return c.json({ error: "name must be a string" }, 400)
+    const { name } = await readBody(c, RenameBody)
     const renamed = store.rename(c.req.param("id"), name)
     return renamed ? c.json(renamed) : c.notFound()
   })

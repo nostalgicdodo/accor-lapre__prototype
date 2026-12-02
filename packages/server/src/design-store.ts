@@ -1,16 +1,5 @@
-import type { Design } from "@accor-lapre/core"
+import { decodeDesign, type Design, type SavedDesign, type SavedDesignSummary } from "@accor-lapre/core"
 import { DatabaseSync } from "node:sqlite"
-
-export interface DesignSummary {
-  readonly id: string
-  readonly name: string
-  readonly thumbnail: string | null
-  readonly updatedAt: string
-}
-
-export interface StoredDesign extends DesignSummary {
-  readonly design: Design
-}
 
 interface DesignRow {
   readonly id: string
@@ -20,7 +9,7 @@ interface DesignRow {
   readonly document?: string
 }
 
-const toSummary = (row: DesignRow): DesignSummary => ({
+const toSummary = (row: DesignRow): SavedDesignSummary => ({
   id: row.id,
   name: row.name,
   thumbnail: row.thumbnail,
@@ -56,20 +45,20 @@ export const openDesignStore = (path: string) => {
 
   const now = () => new Date().toISOString()
 
-  const get = (id: string): StoredDesign | undefined => {
+  const get = (id: string): SavedDesign | undefined => {
     const row = getRow.get(id) as DesignRow | undefined
     if (row?.document === undefined) return undefined
-    return { ...toSummary(row), design: JSON.parse(row.document) as Design }
+    return { ...toSummary(row), design: decodeDesign(JSON.parse(row.document)) }
   }
 
-  const create = (name: string, design: Design, thumbnail: string | null = null): StoredDesign => {
+  const create = (name: string, design: Design, thumbnail: string | null = null): SavedDesign => {
     const id = crypto.randomUUID()
     insertRow.run(id, name, JSON.stringify(design), thumbnail, now())
     return get(id)!
   }
 
   return {
-    list: (): ReadonlyArray<DesignSummary> => (listRows.all() as unknown as ReadonlyArray<DesignRow>).map(toSummary),
+    list: (): ReadonlyArray<SavedDesignSummary> => (listRows.all() as unknown as ReadonlyArray<DesignRow>).map(toSummary),
     get,
     create,
     save: (id: string, design: Design, thumbnail: string | null) =>

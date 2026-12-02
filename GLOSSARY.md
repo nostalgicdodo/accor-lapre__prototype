@@ -24,6 +24,10 @@ _Avoid_: Project, artwork, canvas
 One element inside a **Print Area**: text, an image, a vector shape, or an imported graphic.
 _Avoid_: Object, element, item
 
+**Design file**:
+A downloaded copy of one **Design** and its name, which can be imported back as a new **Design**.
+_Avoid_: Export, backup
+
 **Template**:
 A ready-made **Design** a user starts from and then edits.
 _Avoid_: Preset, starter
