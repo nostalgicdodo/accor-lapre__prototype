@@ -1,5 +1,5 @@
 import type { Layer, LayerTransform } from "@accor-lapre/core"
-import { Canvas, IText, type FabricObject } from "fabric"
+import { Canvas, IText, Rect, type FabricObject } from "fabric"
 
 export interface DesignCanvasEvents {
   readonly onSelect: (layerId: string | null) => void
@@ -11,6 +11,7 @@ export interface DesignCanvasScene {
   readonly widthPoints: number
   readonly heightPoints: number
   readonly zoom: number
+  readonly marginPoints: number
   readonly background: string
   readonly layers: ReadonlyArray<Layer>
   readonly selectedLayerId: string | null
@@ -21,10 +22,29 @@ export interface CanvasLayerSnapshot extends LayerTransform {
   readonly text: string
 }
 
+export interface CanvasSceneSnapshot {
+  readonly background: string
+  readonly boundary: { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
+}
+
 export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCanvasEvents) => {
   const canvas = new Canvas(element, { preserveObjectStacking: true })
   const objectsById = new Map<string, IText>()
   const idsByObject = new WeakMap<FabricObject, string>()
+  const boundary = new Rect({
+    left: 0,
+    top: 0,
+    originX: "left",
+    originY: "top",
+    fill: "transparent",
+    stroke: "#808080",
+    strokeDashArray: [12, 8],
+    strokeUniform: true,
+    objectCaching: false,
+    selectable: false,
+    evented: false,
+  })
+  canvas.add(boundary)
 
   let rendering = false
   const idOf = (object: FabricObject | undefined) => (object ? idsByObject.get(object) : undefined)
@@ -64,9 +84,15 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
   }
 
   const draw = (scene: DesignCanvasScene) => {
-    canvas.setDimensions({ width: scene.widthPoints * scene.zoom, height: scene.heightPoints * scene.zoom })
-    canvas.setZoom(scene.zoom)
+    const offset = scene.marginPoints * scene.zoom
+    canvas.setDimensions({
+      width: scene.widthPoints * scene.zoom + 2 * offset,
+      height: scene.heightPoints * scene.zoom + 2 * offset,
+    })
+    canvas.setViewportTransform([scene.zoom, 0, 0, scene.zoom, offset, offset])
     canvas.backgroundColor = scene.background
+    boundary.set({ width: scene.widthPoints, height: scene.heightPoints, strokeWidth: 1 / scene.zoom })
+    boundary.setCoords()
 
     const wanted = new Set(scene.layers.map((layer) => layer.id))
     for (const [id, object] of objectsById) {
@@ -93,6 +119,7 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
       object.setCoords()
       canvas.moveObjectTo(object, index)
     })
+    canvas.bringObjectToFront(boundary)
 
     const selected = scene.selectedLayerId === null ? undefined : objectsById.get(scene.selectedLayerId)
     if (selected === undefined) {
@@ -111,9 +138,18 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
       return [{ id, text, left, top, scaleX, scaleY, angle }]
     })
 
+  const sceneSnapshot = (): CanvasSceneSnapshot => ({
+    background: String(canvas.backgroundColor),
+    boundary: { left: boundary.left, top: boundary.top, width: boundary.width, height: boundary.height },
+  })
+
+  const commitEditing = () => {
+    for (const object of objectsById.values()) if (object.isEditing) object.exitEditing()
+  }
+
   const thumbnail = () => canvas.toDataURL({ format: "png", multiplier: 0.4 })
 
-  return { render, snapshot, thumbnail, dispose: () => canvas.dispose() }
+  return { render, commitEditing, snapshot, sceneSnapshot, thumbnail, dispose: () => canvas.dispose() }
 }
 
 export type DesignCanvas = ReturnType<typeof createDesignCanvas>

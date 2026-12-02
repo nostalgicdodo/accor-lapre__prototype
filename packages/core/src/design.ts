@@ -1,7 +1,12 @@
-import { Schema } from "effect"
+import { Schema, SchemaTransformation } from "effect"
+import { GarmentColourId, garmentColourFromHex, tShirt } from "./garment.ts"
 
-export const PrintAreaId = Schema.Literals(["front", "back", "leftSleeve", "rightSleeve"])
-export type PrintAreaId = typeof PrintAreaId.Type
+const GarmentColourFromHex = Schema.String.pipe(
+  Schema.decodeTo(
+    GarmentColourId,
+    SchemaTransformation.transform<GarmentColourId, string>({ decode: garmentColourFromHex, encode: (id) => id }),
+  ),
+)
 
 export const LayerTransform = Schema.Struct({
   left: Schema.Finite,
@@ -27,7 +32,7 @@ export const Layer = TextLayer
 export type Layer = typeof Layer.Type
 
 export const Design = Schema.Struct({
-  garmentColour: Schema.String,
+  garmentColour: Schema.Union([GarmentColourId, GarmentColourFromHex]),
   printAreas: Schema.Struct({
     front: Schema.Array(Layer),
     back: Schema.Array(Layer),
@@ -40,6 +45,6 @@ export type Design = typeof Design.Type
 export const decodeDesign = Schema.decodeUnknownSync(Design)
 
 export const emptyDesign = (): Design => ({
-  garmentColour: "#ffffff",
+  garmentColour: tShirt.defaultColour,
   printAreas: { front: [], back: [], leftSleeve: [], rightSleeve: [] },
 })

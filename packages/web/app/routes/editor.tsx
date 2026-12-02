@@ -3,13 +3,17 @@ import {
   canUndo,
   createHistory,
   execute,
+  garmentColourIds,
+  printAreaIds,
   printAreaSizePoints,
   redo,
   serializeDesignFile,
+  tShirt,
   undo,
   type CommandInput,
   type CommandName,
   type Design,
+  type GarmentColourId,
   type PrintAreaId,
   type SavedDesign,
 } from "@accor-lapre/core"
@@ -17,7 +21,12 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { Link, useNavigate } from "react-router"
 import { designsApi } from "../designs-api.ts"
 import { useAutosave, type SaveState } from "../editor/autosave.ts"
-import { createDesignCanvas, type CanvasLayerSnapshot, type DesignCanvas } from "../editor/design-canvas.ts"
+import {
+  createDesignCanvas,
+  type CanvasLayerSnapshot,
+  type CanvasSceneSnapshot,
+  type DesignCanvas,
+} from "../editor/design-canvas.ts"
 import { downloadFile } from "../download.ts"
 import type { Route } from "./+types/editor"
 
@@ -28,12 +37,13 @@ declare global {
     accorEditor?: {
       readonly design: () => Design
       readonly canvasLayers: () => ReadonlyArray<CanvasLayerSnapshot>
+      readonly canvasScene: () => CanvasSceneSnapshot
     }
   }
 }
 
-const PRINT_AREA: PrintAreaId = "front"
 const ZOOM = 0.5
+const MARGIN_POINTS = 72
 const saveStateLabels: Readonly<Record<SaveState, string>> = {
   saved: "All changes saved",
   unsaved: "Unsaved changes",
@@ -50,6 +60,9 @@ export default function EditorRoute({ loaderData }: Route.ComponentProps) {
 function Editor({ stored }: { readonly stored: SavedDesign }) {
   const [history, setHistory] = useState(() => createHistory(stored.design))
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null)
+  const [printArea, setPrintArea] = useState<PrintAreaId>("front")
+  const printAreaRef = useRef(printArea)
+  printAreaRef.current = printArea
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<DesignCanvas | null>(null)
   const historyRef = useRef(history)
@@ -68,12 +81,17 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
     container.replaceChildren(element)
     const designCanvas = createDesignCanvas(element, {
       onSelect: setSelectedLayerId,
-      onTransform: (layerId, transform) => dispatch("transformLayer", { printArea: PRINT_AREA, layerId, ...transform }),
-      onTextEdited: (layerId, text) => dispatch("setLayerText", { printArea: PRINT_AREA, layerId, text }),
+      onTransform: (layerId, transform) =>
+        dispatch("transformLayer", { printArea: printAreaRef.current, layerId, ...transform }),
+      onTextEdited: (layerId, text) => dispatch("setLayerText", { printArea: printAreaRef.current, layerId, text }),
     })
     canvasRef.current = designCanvas
     if (import.meta.env.DEV) {
-      window.accorEditor = { design: () => historyRef.current.present, canvasLayers: designCanvas.snapshot }
+      window.accorEditor = {
+        design: () => historyRef.current.present,
+        canvasLayers: designCanvas.snapshot,
+        canvasScene: designCanvas.sceneSnapshot,
+      }
     }
     return () => {
       canvasRef.current = null
@@ -84,24 +102,25 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
   }, [dispatch])
 
   const design = history.present
-  const layers = design.printAreas[PRINT_AREA]
+  const layers = design.printAreas[printArea]
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId)
 
   useEffect(() => {
-    const size = printAreaSizePoints(PRINT_AREA)
+    const size = printAreaSizePoints(printArea)
     canvasRef.current?.render({
       widthPoints: size.width,
       heightPoints: size.height,
       zoom: ZOOM,
-      background: design.garmentColour,
+      marginPoints: MARGIN_POINTS,
+      background: tShirt.colours[design.garmentColour].hex,
       layers,
       selectedLayerId: selectedLayer?.id ?? null,
     })
-  }, [design, layers, selectedLayer])
+  }, [design, printArea, layers, selectedLayer])
 
   const addText = () => {
     const layerId = crypto.randomUUID()
-    dispatch("addTextLayer", { printArea: PRINT_AREA, layerId, text: "Your text" })
+    dispatch("addTextLayer", { printArea, layerId, text: "Your text" })
     setSelectedLayerId(layerId)
   }
 
@@ -128,8 +147,39 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
       </button>
     </header>
     <main style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
-      <div ref={containerRef} aria-label="Front Print Area" style={{ border: "1px dashed #888" }} />
+      <div ref={containerRef} aria-label={`${tShirt.printAreas[printArea].label} Print Area`} />
       <aside style={{ display: "grid", gap: 12, minWidth: 240 }}>
+        <div role="group" aria-label="Print Area" style={{ display: "flex", gap: 8 }}>
+          {printAreaIds.map((id) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={id === printArea}
+              onClick={() => {
+                canvasRef.current?.commitEditing()
+                setPrintArea(id)
+                setSelectedLayerId(null)
+              }}
+            >
+              {tShirt.printAreas[id].label}
+            </button>
+          ))}
+        </div>
+        <label>
+          Garment Colour{" "}
+          <select
+            value={design.garmentColour}
+            onChange={(event) =>
+              dispatch("setGarmentColour", { garmentColour: event.currentTarget.value as GarmentColourId })
+            }
+          >
+            {garmentColourIds.map((id) => (
+              <option key={id} value={id}>
+                {tShirt.colours[id].name}
+              </option>
+            ))}
+          </select>
+        </label>
         <div style={{ display: "flex", gap: 8 }}>
           <button type="button" onClick={addText}>
             Add text
@@ -161,7 +211,7 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
               event.preventDefault()
               const text = new FormData(event.currentTarget).get("text")
               if (typeof text === "string") {
-                dispatch("setLayerText", { printArea: PRINT_AREA, layerId: selectedLayer.id, text })
+                dispatch("setLayerText", { printArea, layerId: selectedLayer.id, text })
               }
             }}
             onBlur={(event) => event.currentTarget.requestSubmit()}

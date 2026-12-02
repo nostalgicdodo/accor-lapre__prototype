@@ -1,6 +1,6 @@
 import { Schema } from "effect"
-import { LayerTransform, PrintAreaId, type Design, type Layer } from "./design.ts"
-import { printAreaSizePoints } from "./garment.ts"
+import { LayerTransform, type Design, type Layer } from "./design.ts"
+import { GarmentColourId, PrintAreaId, printAreaSizePoints } from "./garment.ts"
 
 interface CommandDefinition<S extends Schema.ConstraintDecoder<unknown>> {
   readonly description: string
@@ -32,6 +32,12 @@ const updateLayer = (
 }
 
 export const commands = {
+  setGarmentColour: defineCommand({
+    description: "Change the Garment Colour of the Design.",
+    input: Schema.Struct({ garmentColour: GarmentColourId }),
+    apply: (design, { garmentColour }) =>
+      design.garmentColour === garmentColour ? design : { ...design, garmentColour },
+  }),
   addTextLayer: defineCommand({
     description: "Add a text Layer to a Print Area, centred, on top of the existing Layers. Does nothing if the layerId is already used in that Print Area.",
     input: Schema.Struct({ printArea: PrintAreaId, layerId: Schema.String, text: Schema.String }),
