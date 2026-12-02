@@ -222,10 +222,12 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
 
   const thumbnail = () => canvas.toDataURL({ format: "png", multiplier: 0.4 })
 
-  return { render, commitEditing, snapshot, textStyleSnapshot, sceneSnapshot, thumbnail, dispose: () => {
+  const dispose = () => {
     disposed = true
     return canvas.dispose()
-  } }
+  }
+
+  return { render, commitEditing, snapshot, textStyleSnapshot, sceneSnapshot, thumbnail, dispose }
 }
 
 export type DesignCanvas = ReturnType<typeof createDesignCanvas>
