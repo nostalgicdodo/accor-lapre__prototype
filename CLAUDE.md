@@ -2,9 +2,9 @@
 
 ## Commands
 
-pnpm monorepo: `packages/core` (Design document, commands, undo/redo) and `packages/web` (React Router SPA editor with a Fabric.js canvas). Node 24 is pinned in `mise.toml`.
+pnpm monorepo: `packages/core` (Design document, commands, undo/redo, Design file format), `packages/web` (React Router SPA: My designs and the editor with a Fabric.js canvas) and `packages/server` (Hono API, the only store for Designs, in SQLite via `node:sqlite`). Node 24 is pinned in `mise.toml`.
 
-- Install and run (one command): `pnpm start`; after that, `pnpm dev` (editor at http://localhost:5173)
+- Install and run (one command): `pnpm start`; after that, `pnpm dev` starts web and server together (app at http://localhost:5173, API at http://localhost:8787/api, database in `packages/server/data/`)
 - Unit tests (Vitest, core): `pnpm test`
 - Browser tests (Playwright, web): `pnpm e2e --trace off`
 - Typecheck: `pnpm typecheck`

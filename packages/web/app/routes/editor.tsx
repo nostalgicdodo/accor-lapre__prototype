@@ -2,18 +2,26 @@ import {
   canRedo,
   canUndo,
   createHistory,
-  emptyDesign,
   execute,
   printAreaSizePoints,
   redo,
+  serializeDesignFile,
   undo,
   type CommandInput,
   type CommandName,
   type Design,
   type PrintAreaId,
+  type SavedDesign,
 } from "@accor-lapre/core"
 import { useCallback, useEffect, useRef, useState } from "react"
+import { Link, useNavigate } from "react-router"
+import { designsApi } from "../designs-api.ts"
+import { useAutosave, type SaveState } from "../editor/autosave.ts"
 import { createDesignCanvas, type CanvasLayerSnapshot, type DesignCanvas } from "../editor/design-canvas.ts"
+import { downloadFile } from "../download.ts"
+import type { Route } from "./+types/editor"
+
+const designFileName = (name: string) => `${name.replace(/[\\/:*?"<>|]/g, "-").trim() || "design"}.lapre.json`
 
 declare global {
   interface Window {
@@ -26,14 +34,28 @@ declare global {
 
 const PRINT_AREA: PrintAreaId = "front"
 const ZOOM = 0.5
+const saveStateLabels: Readonly<Record<SaveState, string>> = {
+  saved: "All changes saved",
+  unsaved: "Unsaved changes",
+  saving: "Saving…",
+  failed: "Saving failed, retrying on the next change",
+}
 
-export default function Editor() {
-  const [history, setHistory] = useState(() => createHistory(emptyDesign()))
+export const clientLoader = ({ params }: Route.ClientLoaderArgs) => designsApi.get(params.designId)
+
+export default function EditorRoute({ loaderData }: Route.ComponentProps) {
+  return <Editor key={loaderData.id} stored={loaderData} />
+}
+
+function Editor({ stored }: { readonly stored: SavedDesign }) {
+  const [history, setHistory] = useState(() => createHistory(stored.design))
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<DesignCanvas | null>(null)
   const historyRef = useRef(history)
   historyRef.current = history
+  const { saveState, settle } = useAutosave(stored.id, history.present, () => canvasRef.current?.thumbnail() ?? null)
+  const navigate = useNavigate()
 
   const dispatch = useCallback(<N extends CommandName>(name: N, input: CommandInput<N>) => {
     setHistory((current) => execute(current, name, input))
@@ -83,7 +105,28 @@ export default function Editor() {
     setSelectedLayerId(layerId)
   }
 
+  const exportDesign = () =>
+    downloadFile(designFileName(stored.name), serializeDesignFile({ name: stored.name, design }))
+
   return (
+    <>
+    <header style={{ display: "flex", gap: 16, alignItems: "baseline", marginBottom: 16 }}>
+      <Link
+        to="/"
+        onClick={async (event) => {
+          event.preventDefault()
+          await settle()
+          await navigate("/")
+        }}
+      >
+        My designs
+      </Link>
+      <h1 style={{ fontSize: 20, margin: 0 }}>{stored.name}</h1>
+      <span role="status">{saveStateLabels[saveState]}</span>
+      <button type="button" onClick={exportDesign}>
+        Download Design file
+      </button>
+    </header>
     <main style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
       <div ref={containerRef} aria-label="Front Print Area" style={{ border: "1px dashed #888" }} />
       <aside style={{ display: "grid", gap: 12, minWidth: 240 }}>
@@ -130,5 +173,6 @@ export default function Editor() {
         )}
       </aside>
     </main>
+    </>
   )
 }

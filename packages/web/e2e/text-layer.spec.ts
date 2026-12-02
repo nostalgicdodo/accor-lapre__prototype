@@ -13,6 +13,8 @@ const expectCanvasMatchesDesign = async (page: Page) => {
 
 test("adds, edits, moves and undoes a text Layer on the front Print Area", async ({ page }) => {
   await page.goto("/")
+  await page.getByRole("button", { name: "New design" }).click()
+  await expect(page).toHaveURL(/\/designs\//)
   const layerList = page.getByRole("list", { name: "Layers" })
   await expect(layerList.getByRole("button")).toHaveCount(0)
 
