@@ -6,7 +6,7 @@ Issues and specs for this repo live as GitHub issues in `nostalgicdodo/accor-lap
 
 ## Conventions
 
-- **Create an issue**: `gh api repos/nostalgicdodo/accor-lapre__prototype/issues -f title="..." -f body="$(cat body.md)" -f "labels[]=ready-for-agent"`. Write multi-line bodies to a file first.
+- **Create an issue**: `gh api repos/nostalgicdodo/accor-lapre__prototype/issues -f title="..." -f body="$(cat body.md)" -f "labels[]=ready"`. Write multi-line bodies to a file first.
 - **Read an issue**: `gh api repos/nostalgicdodo/accor-lapre__prototype/issues/<n> --jq '{number,title,body,labels:[.labels[].name],state}'`, and its comments with `gh api repos/nostalgicdodo/accor-lapre__prototype/issues/<n>/comments --jq '.[].body'`.
 - **List issues**: `gh api "repos/nostalgicdodo/accor-lapre__prototype/issues?state=open&labels=<label>&per_page=100&page=1" --jq '.[] | select(.pull_request | not) | {number,title,labels:[.labels[].name]}'`. Page with `page=N`; don't rely on `--paginate`.
 - **Make an issue a sub-issue of a parent**: `gh api --method POST repos/nostalgicdodo/accor-lapre__prototype/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>`, where `<child-db-id>` is `gh api repos/nostalgicdodo/accor-lapre__prototype/issues/<child> --jq .id` (the database id, not the `#number` or `node_id`).
