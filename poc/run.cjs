@@ -1,0 +1,11 @@
+const { chromium } = require('playwright')
+;(async () => {
+  const b = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=swiftshader'] })
+  const p = await b.newPage({ viewport: { width: 900, height: 700 } })
+  p.on('console', m => m.type() === 'error' && console.log('console:', m.text().slice(0, 200)))
+  await p.goto(process.argv[2])
+  await p.waitForFunction(() => window.__results?.done, null, { timeout: 240000 })
+  console.log(JSON.stringify(await p.evaluate(() => window.__results), null, 1).slice(0, 3000))
+  await p.waitForTimeout(500); await p.screenshot({ path: process.argv[3], fullPage: true })
+  await b.close()
+})()
