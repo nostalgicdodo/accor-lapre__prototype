@@ -76,8 +76,9 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
 
   let rendering = false
   let lastScene: DesignCanvasScene | null = null
+  let disposed = false
   const redraw = () => {
-    if (lastScene) render(lastScene)
+    if (lastScene && !disposed) render(lastScene)
   }
   const idOf = (object: FabricObject | undefined) => (object ? idsByObject.get(object) : undefined)
 
@@ -221,7 +222,10 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
 
   const thumbnail = () => canvas.toDataURL({ format: "png", multiplier: 0.4 })
 
-  return { render, commitEditing, snapshot, textStyleSnapshot, sceneSnapshot, thumbnail, dispose: () => canvas.dispose() }
+  return { render, commitEditing, snapshot, textStyleSnapshot, sceneSnapshot, thumbnail, dispose: () => {
+    disposed = true
+    return canvas.dispose()
+  } }
 }
 
 export type DesignCanvas = ReturnType<typeof createDesignCanvas>
