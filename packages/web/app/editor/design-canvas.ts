@@ -1,4 +1,4 @@
-import { shapePathData, vectorLayerSvg, type Layer, type LayerTransform, type TextLayer } from "@accor-lapre/core"
+import { shapePathData, snapBox, vectorLayerSvg, type Box, type Layer, type LayerTransform, type Snap, type TextLayer } from "@accor-lapre/core"
 import { ActiveSelection, Canvas, FabricImage, IText, Path, Rect, Shadow, cache, util, type FabricObject } from "fabric"
 import { isFontReady } from "./fonts.ts"
 
@@ -17,6 +17,15 @@ export interface DesignCanvasScene {
   readonly layers: ReadonlyArray<Layer>
   readonly selectedLayerIds: ReadonlyArray<string>
 }
+
+export interface CanvasLayerBox {
+  readonly layerId: string
+  readonly box: Box
+}
+
+const snapDistancePixels = 6
+const guideColour = "#e0115f"
+const noGuides: Snap["guides"] = { x: null, y: null }
 
 export interface CanvasLayerSnapshot extends LayerTransform {
   readonly id: string
@@ -50,6 +59,7 @@ export interface CanvasObjectSnapshot extends LayerTransform {
 export interface CanvasSceneSnapshot {
   readonly background: string
   readonly boundary: { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
+  readonly zoom: number
 }
 
 const arcPath = (length: number, arcDegrees: number) => {
@@ -125,6 +135,53 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
   canvas.on("selection:updated", reportSelection)
   canvas.on("selection:cleared", reportSelection)
 
+  let guides = noGuides
+  const boxOf = (object: FabricObject): Box => {
+    const { left, top, width, height } = object.getBoundingRect()
+    return { left, top, width, height }
+  }
+
+  canvas.on("object:moving", ({ target }) => {
+    if (lastScene === null) return
+    const moving = new Set(target instanceof ActiveSelection ? target.getObjects() : [target])
+    const others = [...objectsById.values()].flatMap(({ object }) =>
+      moving.has(object) || !object.visible ? [] : [boxOf(object)],
+    )
+    target.setCoords()
+    const area = { left: 0, top: 0, width: lastScene.widthPoints, height: lastScene.heightPoints }
+    const snap = snapBox(boxOf(target), others, area, snapDistancePixels / lastScene.zoom)
+    target.set({ left: target.left + snap.dx, top: target.top + snap.dy })
+    target.setCoords()
+    guides = snap.guides
+  })
+
+  canvas.on("mouse:up", () => {
+    if (guides === noGuides) return
+    guides = noGuides
+    canvas.requestRenderAll()
+  })
+
+  canvas.on("after:render", ({ ctx }) => {
+    if (lastScene === null || (guides.x === null && guides.y === null)) return
+    const { widthPoints, heightPoints } = lastScene
+    const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = canvas.viewportTransform
+    ctx.save()
+    ctx.setTransform(a, b, c, d, e, f)
+    ctx.strokeStyle = guideColour
+    ctx.lineWidth = 1 / a
+    ctx.beginPath()
+    if (guides.x !== null) {
+      ctx.moveTo(guides.x, 0)
+      ctx.lineTo(guides.x, heightPoints)
+    }
+    if (guides.y !== null) {
+      ctx.moveTo(0, guides.y)
+      ctx.lineTo(widthPoints, guides.y)
+    }
+    ctx.stroke()
+    ctx.restore()
+  })
+
   canvas.on("object:modified", ({ target, transform }) => {
     if (transform === undefined) return
     const objects = target instanceof ActiveSelection ? target.getObjects() : [target]
@@ -164,7 +221,7 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
       case "shape":
         return {
           kind: "shape",
-          object: new Path(shapePathData(layer.shape, layer.width, layer.height), origin),
+          object: new Path(shapePathData(layer.shape, layer.width, layer.height), { ...origin, strokeWidth: 0 }),
           geometry: shapeGeometry(layer),
         }
     }
@@ -361,7 +418,18 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
   const sceneSnapshot = (): CanvasSceneSnapshot => ({
     background: String(canvas.backgroundColor),
     boundary: { left: boundary.left, top: boundary.top, width: boundary.width, height: boundary.height },
+    zoom: canvas.getZoom(),
   })
+
+  const layerBoxes = (layerIds: ReadonlyArray<string>): ReadonlyArray<CanvasLayerBox> =>
+    layerIds.flatMap((layerId) => {
+      const object = objectsById.get(layerId)?.object
+      if (object === undefined) return []
+      object.setCoords()
+      return [{ layerId, box: boxOf(object) }]
+    })
+
+  const currentGuides = () => guides
 
   const commitEditing = () => {
     for (const { object } of objectsById.values()) if (object instanceof IText && object.isEditing) object.exitEditing()
@@ -374,7 +442,7 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
     return canvas.dispose()
   }
 
-  return { render, commitEditing, snapshot, objectSnapshot, textStyleSnapshot, sceneSnapshot, thumbnail, dispose }
+  return { render, commitEditing, layerBoxes, guides: currentGuides, snapshot, objectSnapshot, textStyleSnapshot, sceneSnapshot, thumbnail, dispose }
 }
 
 export type DesignCanvas = ReturnType<typeof createDesignCanvas>

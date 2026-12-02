@@ -1,7 +1,9 @@
 import {
+  alignLayers,
   canRedo,
   canUndo,
   createHistory,
+  distributeLayers,
   execute,
   garmentColourIds,
   printAreaIds,
@@ -10,10 +12,13 @@ import {
   serializeDesignFile,
   tShirt,
   undo,
+  type Alignment,
+  type Axis,
   type CommandInput,
   type CommandName,
   type Design,
   type GarmentColourId,
+  type LayerOffset,
   type PrintAreaId,
   type SavedDesign,
 } from "@accor-lapre/core"
@@ -31,6 +36,7 @@ import {
 } from "../editor/design-canvas.ts"
 import { AddLayerPanel } from "../editor/add-layer-panel.tsx"
 import { LayerList, selectWholeGroups } from "../editor/layer-list.tsx"
+import { ArrangePanel } from "../editor/arrange-panel.tsx"
 import { AppearancePanel } from "../editor/appearance-panel.tsx"
 import { TextStylePanel } from "../editor/text-style-panel.tsx"
 import { downloadFile } from "../download.ts"
@@ -46,11 +52,21 @@ declare global {
       readonly canvasObjects: () => ReadonlyArray<CanvasObjectSnapshot>
       readonly canvasScene: () => CanvasSceneSnapshot
       readonly canvasTextStyles: () => ReadonlyArray<CanvasTextStyleSnapshot>
+      readonly canvasGuides: () => { readonly x: number | null; readonly y: number | null }
     }
   }
 }
 
-const ZOOM = 0.5
+const zoomLevels = [0.25, 0.5, 0.75, 1, 1.5, 2] as const
+const DEFAULT_ZOOM_INDEX = 1
+const NUDGE_POINTS = 1
+const LARGE_NUDGE_POINTS = 10
+const nudges: Readonly<Record<string, readonly [number, number]>> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+}
 const MARGIN_POINTS = 72
 const sameIds = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
   a.length === b.length && a.every((id, index) => id === b[index])
@@ -73,6 +89,12 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
   const [history, setHistory] = useState(() => createHistory(stored.design))
   const [selectedLayerIds, setSelectedLayerIds] = useState<ReadonlyArray<string>>([])
   const [printArea, setPrintArea] = useState<PrintAreaId>("front")
+  const [zoomIndex, setZoomIndex] = useState(DEFAULT_ZOOM_INDEX)
+  const zoom = zoomLevels[zoomIndex] ?? zoomLevels[DEFAULT_ZOOM_INDEX]
+  const changeZoom = useCallback(
+    (step: number) => setZoomIndex((index) => Math.min(zoomLevels.length - 1, Math.max(0, index + step))),
+    [],
+  )
   const printAreaRef = useRef(printArea)
   printAreaRef.current = printArea
   const selectedIdsRef = useRef<ReadonlyArray<string>>([])
@@ -110,6 +132,7 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
         canvasObjects: designCanvas.objectSnapshot,
         canvasScene: designCanvas.sceneSnapshot,
         canvasTextStyles: designCanvas.textStyleSnapshot,
+        canvasGuides: designCanvas.guides,
       }
     }
     return () => {
@@ -133,25 +156,79 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
     canvasRef.current?.render({
       widthPoints: size.width,
       heightPoints: size.height,
-      zoom: ZOOM,
+      zoom,
       marginPoints: MARGIN_POINTS,
       background: tShirt.colours[design.garmentColour].hex,
       layers,
       selectedLayerIds: selectedKey === "" ? [] : selectedKey.split(","),
     })
-  }, [design, printArea, layers, selectedKey])
+  }, [design, printArea, layers, selectedKey, zoom])
+
+  const moveLayers = useCallback(
+    (moves: ReadonlyArray<LayerOffset>) => {
+      const area = printAreaRef.current
+      const current = historyRef.current.present.printAreas[area]
+      const transforms = moves.flatMap(({ layerId, dx, dy }) => {
+        const layer = current.find(({ id }) => id === layerId)
+        if (layer === undefined) return []
+        const { left, top, angle, scaleX, scaleY } = layer
+        return [{ layerId, left: left + dx, top: top + dy, angle, scaleX, scaleY }]
+      })
+      if (transforms.length > 0) dispatch("transformLayers", { printArea: area, transforms })
+    },
+    [dispatch],
+  )
+
+  const movableSelection = useCallback(() => {
+    const current = historyRef.current.present.printAreas[printAreaRef.current]
+    const selected = new Set(selectedIdsRef.current)
+    return current.filter((layer) => selected.has(layer.id) && !layer.locked)
+  }, [])
+
+  const selectionBoxes = () => {
+    const movable = movableSelection()
+    const boxes = new Map((canvasRef.current?.layerBoxes(movable.map(({ id }) => id)) ?? []).map((item) => [item.layerId, item.box]))
+    return movable.flatMap(({ id, groupId }) => {
+      const box = boxes.get(id)
+      return box ? [{ layerId: id, groupId, box }] : []
+    })
+  }
+
+  const align = (alignment: Alignment) => {
+    const size = printAreaSizePoints(printArea)
+    moveLayers(alignLayers(selectionBoxes(), alignment, { left: 0, top: 0, ...size }))
+  }
+  const distribute = (axis: Axis) => moveLayers(distributeLayers(selectionBoxes(), axis))
+
+  const duplicateSelection = useCallback(() => {
+    const layerIds = selectedIdsRef.current
+    if (layerIds.length === 0) return
+    const newLayerIds = layerIds.map(() => crypto.randomUUID())
+    dispatch("duplicateLayers", { printArea: printAreaRef.current, layerIds, newLayerIds })
+    setSelectedLayerIds(newLayerIds)
+  }, [dispatch])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.key !== "Delete" && event.key !== "Backspace") || isTyping(event.target)) return
+      if (isTyping(event.target)) return
+      const key = event.key.toLowerCase()
+      const command = event.ctrlKey || event.metaKey
       const layerIds = selectedIdsRef.current
-      if (layerIds.length === 0) return
+      const nudge = nudges[event.key]
+      if (command && key === "z") setHistory(event.shiftKey ? redo : undo)
+      else if (command && key === "y") setHistory(redo)
+      else if (command && key === "d") duplicateSelection()
+      else if ((key === "delete" || key === "backspace") && layerIds.length > 0) {
+        dispatch("deleteLayers", { printArea: printAreaRef.current, layerIds })
+      } else if (nudge && !command && layerIds.length > 0) {
+        const distance = event.shiftKey ? LARGE_NUDGE_POINTS : NUDGE_POINTS
+        moveLayers(movableSelection().map(({ id }) => ({ layerId: id, dx: nudge[0] * distance, dy: nudge[1] * distance })))
+      } else return
       event.preventDefault()
-      dispatch("deleteLayers", { printArea: printAreaRef.current, layerIds })
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [dispatch])
+  }, [dispatch, duplicateSelection, moveLayers, movableSelection])
 
   const addLayer = (add: (layerId: string) => void) => {
     const layerId = crypto.randomUUID()
@@ -183,7 +260,28 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
       </button>
     </header>
     <main style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
-      <div ref={containerRef} aria-label={`${tShirt.printAreas[printArea].label} Print Area`} />
+      <div style={{ display: "grid", gap: 8 }}>
+        <div role="group" aria-label="Zoom" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <button type="button" onClick={() => changeZoom(-1)} disabled={zoomIndex === 0}>
+            Zoom out
+          </button>
+          <span aria-label="Zoom level">{Math.round(zoom * 100)}%</span>
+          <button type="button" onClick={() => changeZoom(1)} disabled={zoomIndex === zoomLevels.length - 1}>
+            Zoom in
+          </button>
+          <button type="button" onClick={() => setZoomIndex(DEFAULT_ZOOM_INDEX)}>
+            Reset zoom
+          </button>
+        </div>
+        <div
+          ref={containerRef}
+          aria-label={`${tShirt.printAreas[printArea].label} Print Area`}
+          style={{ overflow: "auto", maxWidth: 720, maxHeight: 720 }}
+          onWheel={(event) => {
+            if (event.ctrlKey || event.metaKey) changeZoom(event.deltaY < 0 ? 1 : -1)
+          }}
+        />
+      </div>
       <aside style={{ display: "grid", gap: 12, minWidth: 240 }}>
         <div role="group" aria-label="Print Area" style={{ display: "flex", gap: 8 }}>
           {printAreaIds.map((id) => (
@@ -232,6 +330,7 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
           onAddShape={(shape) => addLayer((layerId) => dispatch("addShapeLayer", { printArea, layerId, shape }))}
           onAddIcon={(icon) => addLayer((layerId) => dispatch("addVectorLayer", { printArea, layerId, ...icon }))}
         />
+        <ArrangePanel selectedCount={selectedIds.length} onAlign={align} onDistribute={distribute} />
         <LayerList
           printArea={printArea}
           layers={layers}
