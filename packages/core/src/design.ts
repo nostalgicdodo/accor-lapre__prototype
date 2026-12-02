@@ -18,6 +18,15 @@ export const LayerTransform = Schema.Struct({
 })
 export type LayerTransform = typeof LayerTransform.Type
 
+export const LayerState = Schema.Struct({
+  groupId: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  hidden: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  locked: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+})
+export type LayerState = typeof LayerState.Type
+
+export const defaultLayerState = { groupId: null, hidden: false, locked: false } as const satisfies LayerState
+
 export const TextAlign = Schema.Literals(["left", "center", "right"])
 export type TextAlign = typeof TextAlign.Type
 
@@ -71,6 +80,7 @@ export const TextLayer = Schema.Struct({
   shadow: fields.shadow.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultTextStyle.shadow))),
   opacity: Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(1))),
   ...LayerTransform.fields,
+  ...LayerState.fields,
 })
 export type TextLayer = typeof TextLayer.Type
 
@@ -82,6 +92,7 @@ export const ImageLayer = Schema.Struct({
   height: Schema.Finite,
   opacity: Schema.Finite,
   ...LayerTransform.fields,
+  ...LayerState.fields,
 })
 export type ImageLayer = typeof ImageLayer.Type
 
@@ -98,6 +109,7 @@ export const ShapeLayer = Schema.Struct({
   fill: Schema.String,
   opacity: Schema.Finite,
   ...LayerTransform.fields,
+  ...LayerState.fields,
 })
 export type ShapeLayer = typeof ShapeLayer.Type
 
@@ -113,6 +125,7 @@ export const VectorLayer = Schema.Struct({
   fill: Schema.String,
   opacity: Schema.Finite,
   ...LayerTransform.fields,
+  ...LayerState.fields,
 })
 export type VectorLayer = typeof VectorLayer.Type
 
