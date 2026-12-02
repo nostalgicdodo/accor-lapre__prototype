@@ -7,6 +7,7 @@ import {
   execute,
   garmentColourIds,
   printAreaIds,
+  printAreasWithArtwork,
   printAreaSizePoints,
   redo,
   serializeDesignFile,
@@ -23,6 +24,7 @@ import {
   type SavedDesign,
 } from "@accor-lapre/core"
 import { useCallback, useEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { Link, useNavigate } from "react-router"
 import { designsApi } from "../designs-api.ts"
 import { useAutosave, type SaveState } from "../editor/autosave.ts"
@@ -40,9 +42,10 @@ import { ArrangePanel } from "../editor/arrange-panel.tsx"
 import { AppearancePanel } from "../editor/appearance-panel.tsx"
 import { TextStylePanel } from "../editor/text-style-panel.tsx"
 import { downloadFile } from "../download.ts"
+import { createPrintFiles } from "../print-files.ts"
 import type { Route } from "./+types/editor"
 
-const designFileName = (name: string) => `${name.replace(/[\\/:*?"<>|]/g, "-").trim() || "design"}.lapre.json`
+const fileBaseName = (name: string) => name.replace(/[\\/:*?"<>|]/g, "-").trim() || "design"
 
 declare global {
   interface Window {
@@ -238,7 +241,25 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
   const addText = () => addLayer((layerId) => dispatch("addTextLayer", { printArea, layerId, text: "Your text" }))
 
   const exportDesign = () =>
-    downloadFile(designFileName(stored.name), serializeDesignFile({ name: stored.name, design }))
+    downloadFile(
+      `${fileBaseName(stored.name)}.lapre.json`,
+      new Blob([serializeDesignFile({ name: stored.name, design })], { type: "application/json" }),
+    )
+
+  const [preparingPrintFiles, setPreparingPrintFiles] = useState(false)
+  const downloadPrintFiles = async () => {
+    flushSync(() => canvasRef.current?.commitEditing())
+    setPreparingPrintFiles(true)
+    try {
+      for (const file of await createPrintFiles(historyRef.current.present)) {
+        const baseName = `${fileBaseName(stored.name)} - ${tShirt.printAreas[file.area].label}`
+        downloadFile(`${baseName}.svg`, file.svg)
+        downloadFile(`${baseName}.png`, file.png)
+      }
+    } finally {
+      setPreparingPrintFiles(false)
+    }
+  }
 
   return (
     <>
@@ -257,6 +278,9 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
       <span role="status">{saveStateLabels[saveState]}</span>
       <button type="button" onClick={exportDesign}>
         Download Design file
+      </button>
+      <button type="button" onClick={downloadPrintFiles} disabled={preparingPrintFiles || printAreasWithArtwork(design).length === 0}>
+        {preparingPrintFiles ? "Preparing Print Files…" : "Download Print Files"}
       </button>
     </header>
     <main style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>

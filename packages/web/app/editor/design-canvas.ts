@@ -124,6 +124,7 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
     objectCaching: false,
     selectable: false,
     evented: false,
+    excludeFromExport: true,
   })
   canvas.add(boundary)
 
@@ -445,12 +446,28 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
 
   const thumbnail = () => canvas.toDataURL({ format: "png", multiplier: 0.4 })
 
+  const imagesDecoded = () =>
+    Promise.all(
+      [...objectsById.values()].flatMap(({ object }) => {
+        const element = object instanceof FabricImage ? object.getElement() : null
+        return element instanceof HTMLImageElement ? [element.decode().catch(() => {})] : []
+      }),
+    )
+
+  const toSvg = async (width: string, height: string) => {
+    await imagesDecoded()
+    if (lastScene === null) return ""
+    return canvas
+      .toSVG({ width, height, viewBox: { x: 0, y: 0, width: lastScene.widthPoints, height: lastScene.heightPoints } })
+      .replaceAll(/(rotate="[^"]*")style=/g, "$1 style=")
+  }
+
   const dispose = () => {
     disposed = true
     return canvas.dispose()
   }
 
-  return { render, commitEditing, layerBoxes, guides: currentGuides, snapshot, objectSnapshot, textStyleSnapshot, sceneSnapshot, thumbnail, dispose }
+  return { render, commitEditing, layerBoxes, guides: currentGuides, snapshot, objectSnapshot, textStyleSnapshot, sceneSnapshot, thumbnail, toSvg, dispose }
 }
 
 export type DesignCanvas = ReturnType<typeof createDesignCanvas>
