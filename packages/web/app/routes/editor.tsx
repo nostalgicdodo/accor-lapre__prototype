@@ -25,8 +25,10 @@ import {
   createDesignCanvas,
   type CanvasLayerSnapshot,
   type CanvasSceneSnapshot,
+  type CanvasTextStyleSnapshot,
   type DesignCanvas,
 } from "../editor/design-canvas.ts"
+import { TextStylePanel } from "../editor/text-style-panel.tsx"
 import { downloadFile } from "../download.ts"
 import type { Route } from "./+types/editor"
 
@@ -38,6 +40,7 @@ declare global {
       readonly design: () => Design
       readonly canvasLayers: () => ReadonlyArray<CanvasLayerSnapshot>
       readonly canvasScene: () => CanvasSceneSnapshot
+      readonly canvasTextStyles: () => ReadonlyArray<CanvasTextStyleSnapshot>
     }
   }
 }
@@ -91,6 +94,7 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
         design: () => historyRef.current.present,
         canvasLayers: designCanvas.snapshot,
         canvasScene: designCanvas.sceneSnapshot,
+        canvasTextStyles: designCanvas.textStyleSnapshot,
       }
     }
     return () => {
@@ -220,6 +224,12 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
               Text <input name="text" defaultValue={selectedLayer.text} />
             </label>
           </form>
+        )}
+        {selectedLayer && (
+          <TextStylePanel
+            layer={selectedLayer}
+            onStyle={(style) => dispatch("styleTextLayer", { printArea, layerId: selectedLayer.id, ...style })}
+          />
         )}
       </aside>
     </main>

@@ -1,5 +1,6 @@
 import type { Layer, LayerTransform } from "@accor-lapre/core"
-import { Canvas, IText, Rect, type FabricObject } from "fabric"
+import { Canvas, IText, Path, Rect, Shadow, cache, type FabricObject } from "fabric"
+import { isFontReady } from "./fonts.ts"
 
 export interface DesignCanvasEvents {
   readonly onSelect: (layerId: string | null) => void
@@ -22,9 +23,36 @@ export interface CanvasLayerSnapshot extends LayerTransform {
   readonly text: string
 }
 
+export interface CanvasTextStyleSnapshot {
+  readonly id: string
+  readonly visible: boolean
+  readonly fontFamily: string
+  readonly fontSize: number
+  readonly fill: string
+  readonly charSpacing: number
+  readonly textAlign: string
+  readonly curved: boolean
+  readonly stroke: string | null
+  readonly strokeWidth: number
+  readonly shadow: { readonly color: string; readonly blur: number; readonly offsetX: number; readonly offsetY: number } | null
+}
+
 export interface CanvasSceneSnapshot {
   readonly background: string
   readonly boundary: { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
+}
+
+const arcPath = (length: number, arcDegrees: number) => {
+  const half = (Math.abs(arcDegrees) * Math.PI) / 360
+  const radius = length / (2 * half)
+  const direction = Math.sign(arcDegrees)
+  const endX = radius * Math.sin(half)
+  const endY = direction * radius * (1 - Math.cos(half))
+  const sweep = direction > 0 ? 1 : 0
+  return new Path(
+    `M ${-endX} ${endY} A ${radius} ${radius} 0 0 ${sweep} 0 0 A ${radius} ${radius} 0 0 ${sweep} ${endX} ${endY}`,
+    { visible: false },
+  )
 }
 
 export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCanvasEvents) => {
@@ -47,6 +75,11 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
   canvas.add(boundary)
 
   let rendering = false
+  let lastScene: DesignCanvasScene | null = null
+  let disposed = false
+  const redraw = () => {
+    if (lastScene && !disposed) render(lastScene)
+  }
   const idOf = (object: FabricObject | undefined) => (object ? idsByObject.get(object) : undefined)
 
   const reportSelection = () => events.onSelect(idOf(canvas.getActiveObject()) ?? null)
@@ -75,6 +108,7 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
   }
 
   const render = (scene: DesignCanvasScene) => {
+    lastScene = scene
     rendering = true
     try {
       draw(scene)
@@ -105,11 +139,28 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
     scene.layers.forEach((layer, index) => {
       const object = objectsById.get(layer.id) ?? createObject(layer)
       if (object.isEditing && object.text !== layer.text) object.exitEditing()
+      const fontReady = isFontReady(layer.fontFamily, () => {
+        cache.clearFontCache(layer.fontFamily)
+        redraw()
+      })
       object.set({
+        visible: fontReady,
         text: layer.text,
         fontFamily: layer.fontFamily,
         fontSize: layer.fontSize,
         fill: layer.fill,
+        charSpacing: layer.letterSpacing,
+        textAlign: layer.textAlign,
+        stroke: layer.outlineWidth > 0 ? layer.outlineColour : null,
+        strokeWidth: layer.outlineWidth * 2,
+        strokeLineJoin: "round",
+        paintFirst: "stroke",
+        shadow: layer.shadow && new Shadow({ ...layer.shadow, color: layer.shadow.colour }),
+        path: undefined,
+      })
+      object.initDimensions()
+      if (layer.arc !== 0) object.set({ path: arcPath(object.width, layer.arc) })
+      object.set({
         left: layer.left,
         top: layer.top,
         angle: layer.angle,
@@ -138,6 +189,28 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
       return [{ id, text, left, top, scaleX, scaleY, angle }]
     })
 
+  const textStyleSnapshot = (): ReadonlyArray<CanvasTextStyleSnapshot> =>
+    canvas.getObjects().flatMap((object) => {
+      const id = idsByObject.get(object)
+      if (id === undefined || !(object instanceof IText)) return []
+      const shadow = object.shadow
+      return [
+        {
+          id,
+          visible: object.visible,
+          fontFamily: object.fontFamily,
+          fontSize: object.fontSize,
+          fill: String(object.fill),
+          charSpacing: object.charSpacing,
+          textAlign: object.textAlign,
+          curved: object.path !== undefined,
+          stroke: object.stroke === null ? null : String(object.stroke),
+          strokeWidth: object.strokeWidth,
+          shadow: shadow && { color: shadow.color, blur: shadow.blur, offsetX: shadow.offsetX, offsetY: shadow.offsetY },
+        },
+      ]
+    })
+
   const sceneSnapshot = (): CanvasSceneSnapshot => ({
     background: String(canvas.backgroundColor),
     boundary: { left: boundary.left, top: boundary.top, width: boundary.width, height: boundary.height },
@@ -149,7 +222,12 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
 
   const thumbnail = () => canvas.toDataURL({ format: "png", multiplier: 0.4 })
 
-  return { render, commitEditing, snapshot, sceneSnapshot, thumbnail, dispose: () => canvas.dispose() }
+  const dispose = () => {
+    disposed = true
+    return canvas.dispose()
+  }
+
+  return { render, commitEditing, snapshot, textStyleSnapshot, sceneSnapshot, thumbnail, dispose }
 }
 
 export type DesignCanvas = ReturnType<typeof createDesignCanvas>
