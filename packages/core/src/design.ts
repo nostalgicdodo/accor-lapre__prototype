@@ -69,12 +69,80 @@ export const TextLayer = Schema.Struct({
   outlineColour: fields.outlineColour.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultTextStyle.outlineColour))),
   outlineWidth: fields.outlineWidth.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultTextStyle.outlineWidth))),
   shadow: fields.shadow.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultTextStyle.shadow))),
+  opacity: Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(1))),
   ...LayerTransform.fields,
 })
 export type TextLayer = typeof TextLayer.Type
 
-export const Layer = TextLayer
+export const ImageLayer = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literal("image"),
+  src: Schema.String,
+  width: Schema.Finite,
+  height: Schema.Finite,
+  opacity: Schema.Finite,
+  ...LayerTransform.fields,
+})
+export type ImageLayer = typeof ImageLayer.Type
+
+export const shapeKinds = ["rectangle", "circle", "star", "line"] as const
+export const ShapeKind = Schema.Literals(shapeKinds)
+export type ShapeKind = typeof ShapeKind.Type
+
+export const ShapeLayer = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literal("shape"),
+  shape: ShapeKind,
+  width: Schema.Finite,
+  height: Schema.Finite,
+  fill: Schema.String,
+  opacity: Schema.Finite,
+  ...LayerTransform.fields,
+})
+export type ShapeLayer = typeof ShapeLayer.Type
+
+export const VectorLayer = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literal("vector"),
+  name: Schema.String,
+  body: Schema.String,
+  viewBoxWidth: Schema.Finite,
+  viewBoxHeight: Schema.Finite,
+  width: Schema.Finite,
+  height: Schema.Finite,
+  fill: Schema.String,
+  opacity: Schema.Finite,
+  ...LayerTransform.fields,
+})
+export type VectorLayer = typeof VectorLayer.Type
+
+export const Layer = Schema.Union([TextLayer, ImageLayer, ShapeLayer, VectorLayer])
 export type Layer = typeof Layer.Type
+
+const starPoints = (width: number, height: number) =>
+  Array.from({ length: 10 }, (_, index) => {
+    const radius = index % 2 === 0 ? 0.5 : 0.19
+    const angle = (index * Math.PI) / 5 - Math.PI / 2
+    return `${width * (0.5 + radius * Math.cos(angle))} ${height * (0.5 + radius * Math.sin(angle))}`
+  })
+
+export const shapePathData = (shape: ShapeKind, width: number, height: number): string => {
+  switch (shape) {
+    case "rectangle":
+    case "line":
+      return `M0 0H${width}V${height}H0Z`
+    case "circle": {
+      const rx = width / 2
+      const ry = height / 2
+      return `M0 ${ry}A${rx} ${ry} 0 1 0 ${width} ${ry}A${rx} ${ry} 0 1 0 0 ${ry}Z`
+    }
+    case "star":
+      return `M${starPoints(width, height).join("L")}Z`
+  }
+}
+
+export const vectorLayerSvg = (layer: VectorLayer): string =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${layer.width}" height="${layer.height}" viewBox="0 0 ${layer.viewBoxWidth} ${layer.viewBoxHeight}" color="${layer.fill}" preserveAspectRatio="none">${layer.body}</svg>`
 
 export const Design = Schema.Struct({
   garmentColour: Schema.Union([GarmentColourId, GarmentColourFromHex]),

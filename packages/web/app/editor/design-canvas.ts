@@ -1,5 +1,5 @@
-import type { Layer, LayerTransform } from "@accor-lapre/core"
-import { Canvas, IText, Path, Rect, Shadow, cache, type FabricObject } from "fabric"
+import { shapePathData, vectorLayerSvg, type Layer, type LayerTransform, type TextLayer } from "@accor-lapre/core"
+import { Canvas, FabricImage, IText, Path, Rect, Shadow, cache, type FabricObject } from "fabric"
 import { isFontReady } from "./fonts.ts"
 
 export interface DesignCanvasEvents {
@@ -37,6 +37,14 @@ export interface CanvasTextStyleSnapshot {
   readonly shadow: { readonly color: string; readonly blur: number; readonly offsetX: number; readonly offsetY: number } | null
 }
 
+export interface CanvasObjectSnapshot extends LayerTransform {
+  readonly id: string
+  readonly kind: Layer["kind"]
+  readonly opacity: number
+  readonly fill: string | null
+  readonly drawn: boolean
+}
+
 export interface CanvasSceneSnapshot {
   readonly background: string
   readonly boundary: { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
@@ -55,9 +63,35 @@ const arcPath = (length: number, arcDegrees: number) => {
   )
 }
 
+type CanvasEntry =
+  | { readonly kind: "text"; readonly object: IText }
+  | { readonly kind: "image" | "vector"; readonly object: FabricImage; src: string }
+  | { readonly kind: "shape"; readonly object: Path; readonly geometry: string }
+
+const svgDataUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+
+const layerSource = (layer: Layer) =>
+  layer.kind === "image" ? layer.src : layer.kind === "vector" ? svgDataUrl(vectorLayerSvg(layer)) : ""
+
+const shapeGeometry = (layer: Layer) =>
+  layer.kind === "shape" ? `${layer.shape}:${layer.width}x${layer.height}` : ""
+
+const loadImage = (src: string, onLoad: (element: HTMLImageElement) => void) => {
+  const element = new Image()
+  element.onload = () => onLoad(element)
+  element.src = src
+  return element
+}
+
+const isDrawn = (object: FabricObject) => {
+  if (!(object instanceof FabricImage)) return true
+  const element = object.getElement()
+  return element instanceof HTMLImageElement && element.complete && element.naturalWidth > 0
+}
+
 export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCanvasEvents) => {
   const canvas = new Canvas(element, { preserveObjectStacking: true })
-  const objectsById = new Map<string, IText>()
+  const objectsById = new Map<string, CanvasEntry>()
   const idsByObject = new WeakMap<FabricObject, string>()
   const boundary = new Rect({
     left: 0,
@@ -95,16 +129,96 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
     events.onTransform(id, { left, top, scaleX, scaleY, angle })
   })
 
-  const createObject = (layer: Layer) => {
-    const object = new IText(layer.text, { originX: "center", originY: "center" })
-    object.on("editing:exited", () => {
-      const id = idsByObject.get(object)
-      if (id !== undefined && !rendering) events.onTextEdited(id, object.text)
+  const createEntry = (layer: Layer): CanvasEntry => {
+    const origin = { originX: "center", originY: "center" } as const
+    switch (layer.kind) {
+      case "text": {
+        const object = new IText(layer.text, origin)
+        object.on("editing:exited", () => {
+          const id = idsByObject.get(object)
+          if (id !== undefined && !rendering) events.onTextEdited(id, object.text)
+        })
+        return { kind: "text", object }
+      }
+      case "image":
+      case "vector": {
+        const src = layerSource(layer)
+        const object = new FabricImage(
+          loadImage(src, () => {
+            object.set({ dirty: true })
+            canvas.requestRenderAll()
+          }),
+          { ...origin, width: layer.width, height: layer.height },
+        )
+        return { kind: layer.kind, object, src }
+      }
+      case "shape":
+        return {
+          kind: "shape",
+          object: new Path(shapePathData(layer.shape, layer.width, layer.height), origin),
+          geometry: shapeGeometry(layer),
+        }
+    }
+  }
+
+  const removeEntry = (id: string, { object }: CanvasEntry) => {
+    if (canvas.getActiveObject() === object) canvas.discardActiveObject()
+    canvas.remove(object)
+    objectsById.delete(id)
+  }
+
+  const entryFor = (layer: Layer) => {
+    const existing = objectsById.get(layer.id)
+    if (existing?.kind === layer.kind && (existing.kind !== "shape" || existing.geometry === shapeGeometry(layer))) {
+      return existing
+    }
+    if (existing) removeEntry(layer.id, existing)
+    const entry = createEntry(layer)
+    objectsById.set(layer.id, entry)
+    idsByObject.set(entry.object, layer.id)
+    canvas.add(entry.object)
+    return entry
+  }
+
+  const styleText = (object: IText, layer: TextLayer) => {
+    if (object.isEditing && object.text !== layer.text) object.exitEditing()
+    const fontReady = isFontReady(layer.fontFamily, () => {
+      cache.clearFontCache(layer.fontFamily)
+      redraw()
     })
-    objectsById.set(layer.id, object)
-    idsByObject.set(object, layer.id)
-    canvas.add(object)
-    return object
+    object.set({
+      visible: fontReady,
+      text: layer.text,
+      fontFamily: layer.fontFamily,
+      fontSize: layer.fontSize,
+      fill: layer.fill,
+      charSpacing: layer.letterSpacing,
+      textAlign: layer.textAlign,
+      stroke: layer.outlineWidth > 0 ? layer.outlineColour : null,
+      strokeWidth: layer.outlineWidth * 2,
+      strokeLineJoin: "round",
+      paintFirst: "stroke",
+      shadow: layer.shadow && new Shadow({ ...layer.shadow, color: layer.shadow.colour }),
+      path: undefined,
+    })
+    object.initDimensions()
+    if (layer.arc !== 0) object.set({ path: arcPath(object.width, layer.arc) })
+  }
+
+  const styleEntry = (entry: CanvasEntry, layer: Layer) => {
+    if (entry.kind === "text" && layer.kind === "text") styleText(entry.object, layer)
+    if (entry.kind === "shape" && layer.kind === "shape") entry.object.set({ fill: layer.fill })
+    if ((entry.kind === "image" || entry.kind === "vector") && (layer.kind === "image" || layer.kind === "vector")) {
+      const src = layerSource(layer)
+      if (entry.src === src) return
+      entry.src = src
+      const size = { width: layer.width, height: layer.height }
+      loadImage(src, (element) => {
+        if (entry.src !== src) return
+        entry.object.setElement(element, size)
+        canvas.requestRenderAll()
+      })
+    }
   }
 
   const render = (scene: DesignCanvasScene) => {
@@ -129,38 +243,14 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
     boundary.setCoords()
 
     const wanted = new Set(scene.layers.map((layer) => layer.id))
-    for (const [id, object] of objectsById) {
-      if (wanted.has(id)) continue
-      if (canvas.getActiveObject() === object) canvas.discardActiveObject()
-      canvas.remove(object)
-      objectsById.delete(id)
-    }
+    for (const [id, entry] of objectsById) if (!wanted.has(id)) removeEntry(id, entry)
 
     scene.layers.forEach((layer, index) => {
-      const object = objectsById.get(layer.id) ?? createObject(layer)
-      if (object.isEditing && object.text !== layer.text) object.exitEditing()
-      const fontReady = isFontReady(layer.fontFamily, () => {
-        cache.clearFontCache(layer.fontFamily)
-        redraw()
-      })
+      const entry = entryFor(layer)
+      styleEntry(entry, layer)
+      const { object } = entry
       object.set({
-        visible: fontReady,
-        text: layer.text,
-        fontFamily: layer.fontFamily,
-        fontSize: layer.fontSize,
-        fill: layer.fill,
-        charSpacing: layer.letterSpacing,
-        textAlign: layer.textAlign,
-        stroke: layer.outlineWidth > 0 ? layer.outlineColour : null,
-        strokeWidth: layer.outlineWidth * 2,
-        strokeLineJoin: "round",
-        paintFirst: "stroke",
-        shadow: layer.shadow && new Shadow({ ...layer.shadow, color: layer.shadow.colour }),
-        path: undefined,
-      })
-      object.initDimensions()
-      if (layer.arc !== 0) object.set({ path: arcPath(object.width, layer.arc) })
-      object.set({
+        opacity: layer.opacity,
         left: layer.left,
         top: layer.top,
         angle: layer.angle,
@@ -172,7 +262,7 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
     })
     canvas.bringObjectToFront(boundary)
 
-    const selected = scene.selectedLayerId === null ? undefined : objectsById.get(scene.selectedLayerId)
+    const selected = scene.selectedLayerId === null ? undefined : objectsById.get(scene.selectedLayerId)?.object
     if (selected === undefined) {
       if (canvas.getActiveObject()) canvas.discardActiveObject()
     } else if (canvas.getActiveObject() !== selected) {
@@ -187,6 +277,16 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
       if (id === undefined || !(object instanceof IText)) return []
       const { text, left, top, scaleX, scaleY, angle } = object
       return [{ id, text, left, top, scaleX, scaleY, angle }]
+    })
+
+  const objectSnapshot = (): ReadonlyArray<CanvasObjectSnapshot> =>
+    canvas.getObjects().flatMap((object) => {
+      const id = idsByObject.get(object)
+      const entry = id === undefined ? undefined : objectsById.get(id)
+      if (id === undefined || entry === undefined) return []
+      const { left, top, scaleX, scaleY, angle, opacity } = object
+      const fill = entry.kind === "vector" ? decodeURIComponent(entry.src).match(/color="([^"]*)"/)?.[1] : object.fill
+      return [{ id, kind: entry.kind, left, top, scaleX, scaleY, angle, opacity, fill: fill ? String(fill) : null, drawn: isDrawn(object) }]
     })
 
   const textStyleSnapshot = (): ReadonlyArray<CanvasTextStyleSnapshot> =>
@@ -217,7 +317,7 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
   })
 
   const commitEditing = () => {
-    for (const object of objectsById.values()) if (object.isEditing) object.exitEditing()
+    for (const { object } of objectsById.values()) if (object instanceof IText && object.isEditing) object.exitEditing()
   }
 
   const thumbnail = () => canvas.toDataURL({ format: "png", multiplier: 0.4 })
@@ -227,7 +327,7 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
     return canvas.dispose()
   }
 
-  return { render, commitEditing, snapshot, textStyleSnapshot, sceneSnapshot, thumbnail, dispose }
+  return { render, commitEditing, snapshot, objectSnapshot, textStyleSnapshot, sceneSnapshot, thumbnail, dispose }
 }
 
 export type DesignCanvas = ReturnType<typeof createDesignCanvas>

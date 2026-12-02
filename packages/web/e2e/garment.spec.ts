@@ -39,7 +39,7 @@ test("switches Print Areas, each keeping its own Layers, and changes the Garment
   await addText(page, "On the sleeve")
   state = await editorState(page)
   expect(state.canvasLayerIds).toEqual(state.printAreas.leftSleeve.map((layer) => layer.id))
-  expect(state.printAreas.front.map((layer) => layer.text)).toEqual(["On the front"])
+  expect(state.printAreas.front.map((layer) => layer.kind === "text" && layer.text)).toEqual(["On the front"])
 
   await printAreas.getByRole("button", { name: "Front" }).click()
   await expect(layerList.getByRole("button")).toHaveText(["On the front"])
@@ -84,6 +84,6 @@ test("keeps a text edit in progress on the canvas when switching Print Area", as
 
   await expect(page.getByLabel("Back Print Area")).toBeVisible()
   const state = await editorState(page)
-  expect(state.printAreas.front.map((layer) => layer.text)).toEqual(["Edited on front"])
+  expect(state.printAreas.front.map((layer) => layer.kind === "text" && layer.text)).toEqual(["Edited on front"])
   expect(state.printAreas.back).toEqual([])
 })
