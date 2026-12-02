@@ -1,7 +1,8 @@
-import { emptyDesign, parseDesignFile, UNTITLED_DESIGN_NAME, type SavedDesignSummary } from "@accor-lapre/core"
+import { emptyDesign, parseDesignFile, UNTITLED_DESIGN_NAME, type Design, type SavedDesignSummary } from "@accor-lapre/core"
 import { useState, type ChangeEvent } from "react"
 import { Link, useNavigate, useRevalidator } from "react-router"
 import { designsApi } from "../designs-api.ts"
+import { TemplateGallery } from "../template-gallery.tsx"
 import type { Route } from "./+types/my-designs"
 
 export const clientLoader = () => designsApi.list()
@@ -23,9 +24,9 @@ export default function MyDesigns({ loaderData: designs }: Route.ComponentProps)
     await revalidate()
   }
 
-  const createDesign = async () => {
+  const createDesign = async (name: string, design: Design) => {
     try {
-      const created = await designsApi.create(UNTITLED_DESIGN_NAME, emptyDesign())
+      const created = await designsApi.create(name, design)
       await navigate(`/designs/${created.id}`)
     } catch {
       setError("Could not create a Design. Try again.")
@@ -47,7 +48,7 @@ export default function MyDesigns({ loaderData: designs }: Route.ComponentProps)
     <main style={{ display: "grid", gap: 16 }}>
       <h1 style={{ margin: 0 }}>My designs</h1>
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-        <button type="button" onClick={createDesign}>
+        <button type="button" onClick={() => createDesign(UNTITLED_DESIGN_NAME, emptyDesign())}>
           New design
         </button>
         <label>
@@ -64,6 +65,8 @@ export default function MyDesigns({ loaderData: designs }: Route.ComponentProps)
           ))}
         </ul>
       )}
+      <h2 style={{ margin: 0 }}>Start from a Template</h2>
+      <TemplateGallery onUse={({ name, design }) => createDesign(name, design)} />
     </main>
   )
 }
