@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test"
 
-const designLayer = (page: Page) => page.evaluate(() => window.accorEditor?.design().printAreas.front[0])
+const designLayer = async (page: Page) => {
+  const layer = await page.evaluate(() => window.accorEditor?.design().printAreas.front[0])
+  return layer?.kind === "text" ? layer : undefined
+}
 const canvasStyle = (page: Page) => page.evaluate(() => window.accorEditor?.canvasTextStyles()[0])
 
 const commitNumber = async (page: Page, label: string, value: number) => {

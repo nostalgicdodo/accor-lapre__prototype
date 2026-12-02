@@ -13,7 +13,10 @@ import {
 const withOneTextLayer = () =>
   execute(createHistory(emptyDesign()), "addTextLayer", { printArea: "front", layerId: "t1", text: "Hello" })
 
-const frontLayer = (history: History) => history.present.printAreas.front[0]
+const frontLayer = (history: History) => {
+  const layer = history.present.printAreas.front[0]
+  return layer?.kind === "text" ? layer : undefined
+}
 
 describe("text style", () => {
   it("gives a new text Layer the default style in a curated font", () => {
@@ -90,6 +93,6 @@ describe("text style", () => {
   it("reads a text Layer saved before styling existed with the default style", () => {
     const layer = { id: "t1", kind: "text", text: "Old", fontFamily: "sans-serif", fontSize: 72, fill: "#000000", left: 0, top: 0, angle: 0, scaleX: 1, scaleY: 1 }
     const design = decodeDesign({ ...emptyDesign(), printAreas: { ...emptyDesign().printAreas, front: [layer] } })
-    expect(design.printAreas.front[0]).toEqual({ ...defaultTextStyle, ...layer })
+    expect(design.printAreas.front[0]).toEqual({ ...defaultTextStyle, opacity: 1, ...layer })
   })
 })

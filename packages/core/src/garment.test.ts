@@ -33,8 +33,8 @@ describe("Print Areas", () => {
     history = execute(history, "addTextLayer", { printArea: "leftSleeve", layerId: "s", text: "Sleeve" })
     history = execute(history, "setLayerText", { printArea: "leftSleeve", layerId: "s", text: "Left" })
     const { front, back, leftSleeve, rightSleeve } = history.present.printAreas
-    expect(front.map((layer) => layer.text)).toEqual(["Front"])
-    expect(leftSleeve.map((layer) => layer.text)).toEqual(["Left"])
+    expect(front.map((layer) => layer.kind === "text" && layer.text)).toEqual(["Front"])
+    expect(leftSleeve.map((layer) => layer.kind === "text" && layer.text)).toEqual(["Left"])
     expect(back).toEqual([])
     expect(rightSleeve).toEqual([])
   })

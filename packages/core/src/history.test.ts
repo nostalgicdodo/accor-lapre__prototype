@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { canRedo, canUndo, createHistory, emptyDesign, execute, redo, undo, type History } from "./index.ts"
+import { canRedo, canUndo, createHistory, emptyDesign, execute, redo, undo, type History, type Layer } from "./index.ts"
+
+const textOf = (layer: Layer | undefined) => (layer?.kind === "text" ? layer.text : undefined)
 
 const withOneTextLayer = () =>
   execute(createHistory(emptyDesign()), "addTextLayer", { printArea: "front", layerId: "t1", text: "Hello" })
@@ -31,12 +33,12 @@ describe("add text Layer", () => {
 describe("edit a text Layer", () => {
   it("replaces the text of the Layer", () => {
     const history = execute(withOneTextLayer(), "setLayerText", { printArea: "front", layerId: "t1", text: "Bonjour" })
-    expect(history.present.printAreas.front[0]?.text).toBe("Bonjour")
+    expect(textOf(history.present.printAreas.front[0])).toBe("Bonjour")
   })
 
   it("accepts empty text", () => {
     const history = execute(withOneTextLayer(), "setLayerText", { printArea: "front", layerId: "t1", text: "" })
-    expect(history.present.printAreas.front[0]?.text).toBe("")
+    expect(textOf(history.present.printAreas.front[0])).toBe("")
   })
 
   it("adds no undo step when the text is unchanged", () => {
@@ -116,6 +118,6 @@ describe("undo and redo", () => {
     const undone = undo(steps[1]!(steps[0]!(createHistory(emptyDesign()))))
     const history = execute(undone, "setLayerText", { printArea: "front", layerId: "t1", text: "Hi" })
     expect(canRedo(history)).toBe(false)
-    expect(redo(history).present.printAreas.front[0]?.text).toBe("Hi")
+    expect(textOf(redo(history).present.printAreas.front[0])).toBe("Hi")
   })
 })

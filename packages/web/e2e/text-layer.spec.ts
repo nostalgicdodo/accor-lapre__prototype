@@ -7,7 +7,11 @@ const expectCanvasMatchesDesign = async (page: Page) => {
   const design = await designLayers(page)
   const canvas = await canvasLayers(page)
   expect(canvas).toEqual(
-    design.map(({ id, text, left, top, scaleX, scaleY, angle }) => ({ id, text, left, top, scaleX, scaleY, angle })),
+    design.flatMap((layer) => {
+      if (layer.kind !== "text") return []
+      const { id, text, left, top, scaleX, scaleY, angle } = layer
+      return [{ id, text, left, top, scaleX, scaleY, angle }]
+    }),
   )
 }
 

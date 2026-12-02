@@ -14,6 +14,7 @@ import {
   type CommandName,
   type Design,
   type GarmentColourId,
+  type Layer,
   type PrintAreaId,
   type SavedDesign,
 } from "@accor-lapre/core"
@@ -24,13 +25,29 @@ import { useAutosave, type SaveState } from "../editor/autosave.ts"
 import {
   createDesignCanvas,
   type CanvasLayerSnapshot,
+  type CanvasObjectSnapshot,
   type CanvasSceneSnapshot,
   type CanvasTextStyleSnapshot,
   type DesignCanvas,
 } from "../editor/design-canvas.ts"
+import { AddLayerPanel, shapeLabels } from "../editor/add-layer-panel.tsx"
+import { AppearancePanel } from "../editor/appearance-panel.tsx"
 import { TextStylePanel } from "../editor/text-style-panel.tsx"
 import { downloadFile } from "../download.ts"
 import type { Route } from "./+types/editor"
+
+const layerLabel = (layer: Layer) => {
+  switch (layer.kind) {
+    case "text":
+      return layer.text || "(empty text)"
+    case "image":
+      return "Image"
+    case "shape":
+      return shapeLabels[layer.shape]
+    case "vector":
+      return layer.name
+  }
+}
 
 const designFileName = (name: string) => `${name.replace(/[\\/:*?"<>|]/g, "-").trim() || "design"}.lapre.json`
 
@@ -39,6 +56,7 @@ declare global {
     accorEditor?: {
       readonly design: () => Design
       readonly canvasLayers: () => ReadonlyArray<CanvasLayerSnapshot>
+      readonly canvasObjects: () => ReadonlyArray<CanvasObjectSnapshot>
       readonly canvasScene: () => CanvasSceneSnapshot
       readonly canvasTextStyles: () => ReadonlyArray<CanvasTextStyleSnapshot>
     }
@@ -93,6 +111,7 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
       window.accorEditor = {
         design: () => historyRef.current.present,
         canvasLayers: designCanvas.snapshot,
+        canvasObjects: designCanvas.objectSnapshot,
         canvasScene: designCanvas.sceneSnapshot,
         canvasTextStyles: designCanvas.textStyleSnapshot,
       }
@@ -122,11 +141,12 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
     })
   }, [design, printArea, layers, selectedLayer])
 
-  const addText = () => {
+  const addLayer = (add: (layerId: string) => void) => {
     const layerId = crypto.randomUUID()
-    dispatch("addTextLayer", { printArea, layerId, text: "Your text" })
+    add(layerId)
     setSelectedLayerId(layerId)
   }
+  const addText = () => addLayer((layerId) => dispatch("addTextLayer", { printArea, layerId, text: "Your text" }))
 
   const exportDesign = () =>
     downloadFile(designFileName(stored.name), serializeDesignFile({ name: stored.name, design }))
@@ -195,6 +215,11 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
             Redo
           </button>
         </div>
+        <AddLayerPanel
+          onAddImage={(image) => addLayer((layerId) => dispatch("addImageLayer", { printArea, layerId, ...image }))}
+          onAddShape={(shape) => addLayer((layerId) => dispatch("addShapeLayer", { printArea, layerId, shape }))}
+          onAddIcon={(icon) => addLayer((layerId) => dispatch("addVectorLayer", { printArea, layerId, ...icon }))}
+        />
         <ul aria-label="Layers" style={{ margin: 0, paddingLeft: 16 }}>
           {[...layers].reverse().map((layer) => (
             <li key={layer.id}>
@@ -203,12 +228,12 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
                 aria-pressed={layer.id === selectedLayer?.id}
                 onClick={() => setSelectedLayerId(layer.id)}
               >
-                {layer.text || "(empty text)"}
+                {layerLabel(layer)}
               </button>
             </li>
           ))}
         </ul>
-        {selectedLayer && (
+        {selectedLayer?.kind === "text" && (
           <form
             key={`${selectedLayer.id}:${selectedLayer.text}`}
             onSubmit={(event) => {
@@ -226,6 +251,13 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
           </form>
         )}
         {selectedLayer && (
+          <AppearancePanel
+            layer={selectedLayer}
+            onFill={(fill) => dispatch("setLayerFill", { printArea, layerId: selectedLayer.id, fill })}
+            onOpacity={(opacity) => dispatch("setLayerOpacity", { printArea, layerId: selectedLayer.id, opacity })}
+          />
+        )}
+        {selectedLayer?.kind === "text" && (
           <TextStylePanel
             layer={selectedLayer}
             onStyle={(style) => dispatch("styleTextLayer", { printArea, layerId: selectedLayer.id, ...style })}

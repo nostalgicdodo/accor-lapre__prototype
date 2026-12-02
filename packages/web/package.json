@@ -25,6 +25,7 @@
     "@fontsource/playfair-display": "5.3.0",
     "@fontsource/poppins": "5.3.0",
     "@fontsource/roboto": "5.3.0",
+    "@iconify-json/mdi": "1.2.3",
     "fabric": "7.4.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
