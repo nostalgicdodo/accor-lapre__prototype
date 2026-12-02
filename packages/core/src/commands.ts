@@ -1,5 +1,6 @@
-import { Schema } from "effect"
-import { LayerTransform, type Design, type Layer } from "./design.ts"
+import { Schema, Struct } from "effect"
+import { defaultTextStyle, LayerTransform, TextStyle, type Design, type Layer } from "./design.ts"
+import { FontFamily } from "./fonts.ts"
 import { GarmentColourId, PrintAreaId, printAreaSizePoints } from "./garment.ts"
 
 interface CommandDefinition<S extends Schema.ConstraintDecoder<unknown>> {
@@ -13,6 +14,20 @@ const defineCommand = <S extends Schema.ConstraintDecoder<unknown>>(definition: 
   return { ...definition, run: (design: Design, input: unknown) => definition.apply(design, decode(input)) }
 }
 
+const sameValue = (a: unknown, b: unknown): boolean => {
+  if (Object.is(a, b)) return true
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false
+  const keys = Object.keys(a)
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => sameValue(a[key as keyof typeof a], b[key as keyof typeof b]))
+  )
+}
+
+const TextStyleChange = TextStyle.mapFields((fields) =>
+  Struct.map({ ...fields, fontFamily: FontFamily }, Schema.optionalKey),
+)
+
 const updateLayer = (
   design: Design,
   printArea: PrintAreaId,
@@ -24,7 +39,7 @@ const updateLayer = (
   const current = layers[index]
   if (current === undefined) return design
   const updated = update(current)
-  if (Object.entries(updated).every(([key, value]) => Object.is(current[key as keyof Layer], value))) return design
+  if (sameValue(current, updated)) return design
   return {
     ...design,
     printAreas: { ...design.printAreas, [printArea]: layers.with(index, updated) },
@@ -48,9 +63,7 @@ export const commands = {
         id: layerId,
         kind: "text",
         text,
-        fontFamily: "sans-serif",
-        fontSize: 72,
-        fill: "#000000",
+        ...defaultTextStyle,
         left: size.width / 2,
         top: size.height / 2,
         angle: 0,
@@ -68,6 +81,13 @@ export const commands = {
     input: Schema.Struct({ printArea: PrintAreaId, layerId: Schema.String, text: Schema.String }),
     apply: (design, { printArea, layerId, text }) =>
       updateLayer(design, printArea, layerId, (layer) => ({ ...layer, text })),
+  }),
+  styleTextLayer: defineCommand({
+    description:
+      "Change the style of a text Layer; omitted properties stay as they are. fontSize and outlineWidth are in points; letterSpacing is in thousandths of an em; arc is the angle in degrees the text bends through, positive curving upwards, negative downwards and 0 straight; shadow null removes the shadow. Colours are CSS hex strings.",
+    input: Schema.Struct({ printArea: PrintAreaId, layerId: Schema.String, ...TextStyleChange.fields }),
+    apply: (design, { printArea, layerId, ...style }) =>
+      updateLayer(design, printArea, layerId, (layer) => ({ ...layer, ...style })),
   }),
   transformLayer: defineCommand({
     description:
