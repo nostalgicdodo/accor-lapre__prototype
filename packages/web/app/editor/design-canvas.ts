@@ -41,6 +41,7 @@ export interface CanvasTextStyleSnapshot {
   readonly charSpacing: number
   readonly textAlign: string
   readonly curved: boolean
+  readonly curvedGlyphLefts: ReadonlyArray<number>
   readonly stroke: string | null
   readonly strokeWidth: number
   readonly shadow: { readonly color: string; readonly blur: number; readonly offsetX: number; readonly offsetY: number } | null
@@ -62,17 +63,23 @@ export interface CanvasSceneSnapshot {
   readonly zoom: number
 }
 
-const arcPath = (length: number, arcDegrees: number) => {
+const arcPathData = (length: number, arcDegrees: number) => {
   const half = (Math.abs(arcDegrees) * Math.PI) / 360
   const radius = length / (2 * half)
   const direction = Math.sign(arcDegrees)
   const endX = radius * Math.sin(half)
   const endY = direction * radius * (1 - Math.cos(half))
   const sweep = direction > 0 ? 1 : 0
-  return new Path(
-    `M ${-endX} ${endY} A ${radius} ${radius} 0 0 ${sweep} 0 0 A ${radius} ${radius} 0 0 ${sweep} ${endX} ${endY}`,
-    { visible: false },
-  )
+  return `M ${-endX} ${endY} A ${radius} ${radius} 0 0 ${sweep} 0 0 A ${radius} ${radius} 0 0 ${sweep} ${endX} ${endY}`
+}
+
+const measuredLength = (path: Path) => util.getPathSegmentsInfo(path.path).at(-1)?.length ?? 0
+
+const arcPath = (length: number, arcDegrees: number) => {
+  const path = new Path(arcPathData(length, arcDegrees), { visible: false })
+  const measured = measuredLength(path)
+  if (measured >= length || measured === 0) return path
+  return new Path(arcPathData((length * length) / measured, arcDegrees), { visible: false })
 }
 
 type CanvasEntry =
@@ -269,7 +276,7 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
       path: undefined,
     })
     object.initDimensions()
-    if (layer.arc !== 0) object.set({ path: arcPath(object.width, layer.arc) })
+    if (layer.arc !== 0) object.set({ path: arcPath(object.width + (layer.fontSize * layer.letterSpacing) / 1000, layer.arc) })
   }
 
   const styleEntry = (entry: CanvasEntry, layer: Layer) => {
@@ -408,6 +415,7 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
           charSpacing: object.charSpacing,
           textAlign: object.textAlign,
           curved: object.path !== undefined,
+          curvedGlyphLefts: object.path === undefined ? [] : (object.__charBounds[0] ?? []).flatMap(({ renderLeft }) => renderLeft ?? []),
           stroke: object.stroke === null ? null : String(object.stroke),
           strokeWidth: object.strokeWidth,
           shadow: shadow && { color: shadow.color, blur: shadow.blur, offsetX: shadow.offsetX, offsetY: shadow.offsetY },
