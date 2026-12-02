@@ -11,7 +11,7 @@ export interface DesignCanvasScene {
   readonly widthPoints: number
   readonly heightPoints: number
   readonly zoom: number
-  readonly margin: number
+  readonly marginPoints: number
   readonly background: string
   readonly layers: ReadonlyArray<Layer>
   readonly selectedLayerId: string | null
@@ -84,7 +84,7 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
   }
 
   const draw = (scene: DesignCanvasScene) => {
-    const offset = scene.margin * scene.zoom
+    const offset = scene.marginPoints * scene.zoom
     canvas.setDimensions({
       width: scene.widthPoints * scene.zoom + 2 * offset,
       height: scene.heightPoints * scene.zoom + 2 * offset,
@@ -143,9 +143,13 @@ export const createDesignCanvas = (element: HTMLCanvasElement, events: DesignCan
     boundary: { left: boundary.left, top: boundary.top, width: boundary.width, height: boundary.height },
   })
 
+  const commitEditing = () => {
+    for (const object of objectsById.values()) if (object.isEditing) object.exitEditing()
+  }
+
   const thumbnail = () => canvas.toDataURL({ format: "png", multiplier: 0.4 })
 
-  return { render, snapshot, sceneSnapshot, thumbnail, dispose: () => canvas.dispose() }
+  return { render, commitEditing, snapshot, sceneSnapshot, thumbnail, dispose: () => canvas.dispose() }
 }
 
 export type DesignCanvas = ReturnType<typeof createDesignCanvas>

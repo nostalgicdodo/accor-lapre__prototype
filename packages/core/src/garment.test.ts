@@ -57,6 +57,10 @@ describe("Designs saved before Garment Colours were named", () => {
     expect(decodeDesign(legacy("#1a1a1a")).garmentColour).toBe("black")
   })
 
+  it("matches an uppercase hex code to its colour", () => {
+    expect(decodeDesign(legacy("#1A1A1A")).garmentColour).toBe("black")
+  })
+
   it("opens a Design whose Garment Colour is unknown on the default colour", () => {
     expect(decodeDesign(legacy("#123456")).garmentColour).toBe("white")
   })

@@ -3,11 +3,9 @@ import {
   canUndo,
   createHistory,
   execute,
-  garmentColourHex,
   garmentColourIds,
   printAreaIds,
   printAreaSizePoints,
-  printAreaSpecs,
   redo,
   serializeDesignFile,
   tShirt,
@@ -113,8 +111,8 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
       widthPoints: size.width,
       heightPoints: size.height,
       zoom: ZOOM,
-      margin: MARGIN_POINTS,
-      background: garmentColourHex(design.garmentColour),
+      marginPoints: MARGIN_POINTS,
+      background: tShirt.colours[design.garmentColour].hex,
       layers,
       selectedLayerId: selectedLayer?.id ?? null,
     })
@@ -149,7 +147,7 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
       </button>
     </header>
     <main style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
-      <div ref={containerRef} aria-label={`${printAreaSpecs[printArea].label} Print Area`} />
+      <div ref={containerRef} aria-label={`${tShirt.printAreas[printArea].label} Print Area`} />
       <aside style={{ display: "grid", gap: 12, minWidth: 240 }}>
         <div role="group" aria-label="Print Area" style={{ display: "flex", gap: 8 }}>
           {printAreaIds.map((id) => (
@@ -158,11 +156,12 @@ function Editor({ stored }: { readonly stored: SavedDesign }) {
               type="button"
               aria-pressed={id === printArea}
               onClick={() => {
+                canvasRef.current?.commitEditing()
                 setPrintArea(id)
                 setSelectedLayerId(null)
               }}
             >
-              {printAreaSpecs[id].label}
+              {tShirt.printAreas[id].label}
             </button>
           ))}
         </div>

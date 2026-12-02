@@ -22,14 +22,12 @@ export interface GarmentColourSpec {
 }
 
 export interface Garment {
-  readonly name: string
   readonly defaultColour: GarmentColourId
   readonly colours: Readonly<Record<GarmentColourId, GarmentColourSpec>>
   readonly printAreas: Readonly<Record<PrintAreaId, PrintAreaSpec>>
 }
 
 export const tShirt: Garment = {
-  name: "T-shirt",
   defaultColour: "white",
   colours: {
     white: { name: "White", hex: "#ffffff" },
@@ -47,11 +45,12 @@ export const tShirt: Garment = {
   },
 }
 
-export const printAreaSpecs = tShirt.printAreas
-
 export const printAreaSizePoints = (id: PrintAreaId) => ({
-  width: printAreaSpecs[id].widthInches * POINTS_PER_INCH,
-  height: printAreaSpecs[id].heightInches * POINTS_PER_INCH,
+  width: tShirt.printAreas[id].widthInches * POINTS_PER_INCH,
+  height: tShirt.printAreas[id].heightInches * POINTS_PER_INCH,
 })
 
 export const garmentColourHex = (id: GarmentColourId) => tShirt.colours[id].hex
+
+export const garmentColourFromHex = (hex: string): GarmentColourId =>
+  garmentColourIds.find((id) => garmentColourHex(id) === hex.toLowerCase()) ?? tShirt.defaultColour

@@ -1,8 +1,5 @@
 import { Schema, SchemaTransformation } from "effect"
-import { GarmentColourId, garmentColourIds, tShirt } from "./garment.ts"
-
-const garmentColourFromHex = (hex: string): GarmentColourId =>
-  garmentColourIds.find((id) => tShirt.colours[id].hex === hex.toLowerCase()) ?? tShirt.defaultColour
+import { GarmentColourId, garmentColourFromHex, tShirt } from "./garment.ts"
 
 const GarmentColourFromHex = Schema.String.pipe(
   Schema.decodeTo(

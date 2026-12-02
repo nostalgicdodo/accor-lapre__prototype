@@ -69,3 +69,21 @@ test("opens a Design saved with a hex Garment Colour", async ({ page }) => {
   await page.goto(`/designs/${id}`)
   await expect(page.getByRole("combobox", { name: "Garment Colour" })).toHaveValue("white")
 })
+
+test("keeps a text edit in progress on the canvas when switching Print Area", async ({ page }) => {
+  await page.goto("/")
+  await page.getByRole("button", { name: "New design" }).click()
+  await expect(page).toHaveURL(/\/designs\//)
+  await addText(page, "Before")
+
+  const box = (await page.locator("canvas.upper-canvas").boundingBox())!
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2)
+  await page.keyboard.press("ControlOrMeta+A")
+  await page.keyboard.type("Edited on front")
+  await page.getByRole("group", { name: "Print Area" }).getByRole("button", { name: "Back" }).click()
+
+  await expect(page.getByLabel("Back Print Area")).toBeVisible()
+  const state = await editorState(page)
+  expect(state.printAreas.front.map((layer) => layer.text)).toEqual(["Edited on front"])
+  expect(state.printAreas.back).toEqual([])
+})
